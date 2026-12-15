@@ -16,5 +16,7 @@ jobs:
           python-version: '3.11'
       - name: Title Script Banao
         run: python main.py
+                env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - name: Check Output
         run: ls -R output
