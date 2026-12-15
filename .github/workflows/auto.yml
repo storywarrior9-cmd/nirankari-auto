@@ -19,7 +19,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
       YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
       YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
 
@@ -45,7 +45,7 @@ jobs:
       - name: Voice Banao - Hindi Me
         run: |
           python -c "
-          import asyncio, edge_tts, re
+          import asyncio, edge_tts
           txt = open('script.txt', encoding='utf-8').read()
           txt = txt.replace('\n',' ')
           async def main():
@@ -60,7 +60,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg -qq
           ls -lh shot*.jpg voice.mp3
-          # 6 shot, har shot 10 sec
           ffmpeg -y -loop 1 -t 10 -i shot1.jpg -loop 1 -t 10 -i shot2.jpg -loop 1 -t 10 -i shot3.jpg -loop 1 -t 10 -i shot4.jpg -loop 1 -t 10 -i shot5.jpg -loop 1 -t 10 -i shot6.jpg -i voice.mp3 -filter_complex "[0:v][1:v][2:v][3:v][4:v][5:v]concat=n=6:v=1:a=0,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]" -map "[v]" -map 6:a -c:v libx264 -c:a aac -shortest final.mp4
           ls -lh final.mp4
 
