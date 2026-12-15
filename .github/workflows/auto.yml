@@ -25,7 +25,7 @@ jobs:
           export VIDEO_TYPE="${{ inputs.type }}"
           if [ -z "$VIDEO_TYPE" ]; then VIDEO_TYPE="short"; fi
           echo "TYPE IS $VIDEO_TYPE"
-          python main.py
+          VIDEO_TYPE=$VIDEO_TYPE python main.py
           VIDEO_TYPE=$VIDEO_TYPE python make_images.py
           ls -lh shot*.jpg thumbnail.jpg
           python -c "
@@ -42,7 +42,7 @@ jobs:
           echo "VSIZE IS $VSIZE"
           printf "file 'shot1.jpg'\nduration 8\nfile 'shot2.jpg'\nduration 8\nfile 'shot3.jpg'\nduration 8\nfile 'shot4.jpg'\nduration 8\nfile 'shot5.jpg'\nduration 8\nfile 'shot6.jpg'\nduration 8\n" > list.txt
           cat list.txt
-          ffmpeg -f concat -safe 0 -i list.txt -i audio.mp3 -vf "scale=$VSIZE:force_original_aspect_ratio=decrease,pad=$VSIZE:(ow-iw)/2:(oh-ih)/2,format=yuv420p" -shortest -y video.mp4
+          ffmpeg -f concat -safe 0 -i list.txt -i audio.mp3 -vf "scale=$VSIZE:force_original_aspect_ratio=increase,crop=$VSIZE,format=yuv420p" -shortest -y video.mp4
           ls -lh video.mp4
           VIDEO_TYPE=$VIDEO_TYPE python upload.py > upload_log.txt
           cat upload_log.txt
