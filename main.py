@@ -4,11 +4,8 @@ API = os.environ.get("GEMINI_API_KEY", "").strip()
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 print("TYPE:", VTYPE)
 
-# --- SHUDDH HINDI FILTER ---
 def only_hindi(text):
-    # English / Roman words hatao
     text = re.sub(r'[A-Za-z]+', '', text)
-    # English numbers ko Hindi me badlo
     text = text.replace("0","०").replace("1","१").replace("2","२").replace("3","३").replace("4","४").replace("5","५").replace("6","६").replace("7","७").replace("8","८").replace("9","९")
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
@@ -28,15 +25,14 @@ def gemini_call(prompt):
             print("GEMINI FAIL:", e)
     return ""
 
-# --- GEMINI KO SAKHT COMMAND - SIRF SHUDDH HINDI DEVNAGARI ---
 BASE_RULE = """
 TUM SIRF SHUDDH HINDI DEVNAGARI ME LIKHOGE.
-- Ek bhi English word mat likhna. Ek bhi Roman (English letters me Hindi) mat likhna.
+- Ek bhi English word mat likhna. Ek bhi Roman mat likhna.
+- Hamesha likhna: धन निरंकार जी - kabhi bhi धन निरंकारी जी mat likhna.
 - Title, script, geet, sab kuch sirf Devanagari me ho.
-- Jaise: 'Dhan Nirankari Ji', 'Satguru Mata Ji', 'Sakhi', 'Geet', 'Prem', 'Bhakti' - sab Devanagari me likhna.
+- Jaise: धन निरंकार जी, सतगुरु माता जी, साखी, गीत, प्रेम, भक्ति - sab Devanagari me likhna.
 - Mandir, Masjid, Gurudwara, Diya, Agarbatti, Om jaisa koi shabd mat likhna.
 - Koi English number mat likhna, sirf Devanagari ank (१२३) likhna.
-- Agar galti se English aa jaye to usko Hindi me badal kar likhna.
 """
 
 if VTYPE == "long":
@@ -74,7 +70,6 @@ if not out:
     else:
         out = "TITLE: धन निरंकार जी | मन को शांति देने वाला गीत\nSCRIPT:\nधन निरंकार जी, धन निरंकार जी,\nमन में बस जाए तेरा नाम।\nप्रेम से जो तुझे पुकारे,\nमिल जाए उसको सुख धाम।\nधन निरंकार जी।"
 
-# Title aur Script alag karo
 title = "धन निरंकार जी"
 script = out
 m = re.search(r'TITLE:\s*(.+)', out)
@@ -84,13 +79,14 @@ m2 = re.search(r'SCRIPT:\s*(.+)', out, re.DOTALL)
 if m2:
     script = m2.group(1).strip()
 
-# FINAL FILTER - Pakka Shuddh Hindi
+# Galat wala pakka sahi karo
+title = title.replace("निरंकारी", "निरंकार").replace("Nirankari", "Nirankar").replace("NIRANKARI", "NIRANKAR")
+script = script.replace("निरंकारी", "निरंकार").replace("Nirankari", "Nirankar").replace("NIRANKARI", "NIRANKAR")
+
 title = only_hindi(title)
 script = only_hindi(script)
 
 print("FINAL TITLE:", title)
-print("FINAL SCRIPT:", script[:300])
-
 open("title.txt", "w", encoding="utf-8").write(title)
 open("script.txt", "w", encoding="utf-8").write(script)
 print("SAVED title.txt + script.txt")
