@@ -2,6 +2,7 @@ import os
 import json
 import urllib.request
 import datetime
+import time
 
 API_KEY = os.environ.get("GEMINI_API_KEY", "")
 today = str(datetime.date.today())
@@ -12,13 +13,16 @@ def ask_gemini(prompt):
         return "GEMINI KEY NAHI MILI"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}"
     data = {"contents": [{"parts": [{"text": prompt}]}]}
-    req = urllib.request.Request(url, data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=90) as res:
-            j = json.loads(res.read())
-            return j["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception as e:
-        return f"ERROR: {e}"
+    for attempt in range(3):
+        req = urllib.request.Request(url, data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as res:
+                j = json.loads(res.read())
+                return j["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception as e:
+            print(f"Try {attempt+1} fail: {e}, 10 sec wait karke fir try karenge")
+            time.sleep(10)
+    return "ERROR: 3 baar try kiya, Gemini busy hai"
 
 short_prompt = f"""Tum Nirankari channel ke liye 30 second ka Nirankari Song likho.
 Aaj ki date: {today}
