@@ -14,7 +14,6 @@ try:
     title = open("title.txt", encoding="utf-8").read().strip()
 except:
     title = "धन निरंकार जी"
-
 print("TITLE:", title)
 
 mata_files = sorted(glob.glob("mata*.png"))
@@ -39,7 +38,8 @@ PROMPTS = [
 def get_bg(prompt):
     try:
         if ACC and CTOK:
-            url = f"https://api.cloudflare.com/client/v4/accounts/{ACC}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
+            # NAYA MODEL - Purana band ho gaya
+            url = f"https://api.cloudflare.com/client/v4/accounts/{ACC}/ai/run/@cf/black-forest-labs/flux-1-schnell"
             r = requests.post(url, headers={"Authorization": "Bearer " + CTOK}, json={"prompt": prompt}, timeout=60)
             print("CLOUDFLARE STATUS:", r.status_code)
             if r.status_code == 200 and len(r.content) > 10000:
