@@ -4,36 +4,50 @@ CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
 REFRESH = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
 
-VIDEO_FILE = os.environ.get("VIDEO_FILE", "video.mp4")
-TITLE = os.environ.get("VIDEO_TITLE", "Nirankari Geet | Dhan Nirankari Ji")
-DESC = os.environ.get("VIDEO_DESC", "Pyar se kahiye Dhan Nirankari Ji\n\n#Nirankari #DhanNirankariJi #NirankariGeet")
-TAGS = os.environ.get("VIDEO_TAGS", "Nirankari,Nirankari Geet,Dhan Nirankari Ji").split(",")
-PRIVACY = os.environ.get("VIDEO_PRIVACY", "private")
+print("CLIENT_ID MILA:", "HAAN" if CLIENT_ID else "NAHI")
+print("REFRESH MILA:", "HAAN" if REFRESH else "NAHI")
 
-# 1. Fresh Access Token lo
+title = open("title.txt", encoding="utf-8").read().strip() if os.path.exists("title.txt") else "धन निरंकार जी"
+# Galat wala pakka sahi karo
+title = title.replace("निरंकारी", "निरंकार")
+desc = title + "\n\nधन निरंकार जी\n\n#धननिरंकारजी #निरंकारी #साखी #गीत #भक्ति"
+
+# 1. Naya Access Token lo
+print("ACCESS TOKEN LE RAHE HAIN...")
 r = requests.post("https://oauth2.googleapis.com/token", data={
     "client_id": CLIENT_ID,
     "client_secret": CLIENT_SECRET,
     "refresh_token": REFRESH,
     "grant_type": "refresh_token"
-})
+}, timeout=30)
+
+print("TOKEN STATUS:", r.status_code)
+print("TOKEN REPLY:", r.text[:500])
+
+if r.status_code != 200:
+    print("REFRESH TOKEN KHARAB HAI - NAYA BANANA PADEGA")
+    raise SystemExit(1)
+
 token = r.json()["access_token"]
-print("TOKEN MIL GAYA")
 
-# 2. Upload shuru karo
-meta = {"snippet": {"title": TITLE, "description": DESC, "tags": TAGS, "categoryId": "10"}, "status": {"privacyStatus": PRIVACY, "madeForKids": False}}
-headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-Upload-Content-Length": str(os.path.getsize(VIDEO_FILE)), "X-Upload-Content-Type": "video/mp4"}
+# 2. Video Upload karo
+print("VIDEO UPLOAD HO RAHA HAI...")
+with open("final.mp4", "rb") as f:
+    video_data = f.read()
+
+headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+meta = {"snippet": {"title": title[:100], "description": desc, "categoryId": "22"}, "status": {"privacyStatus": "public"}}
 init = requests.post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", headers=headers, json=meta)
-upload_url = init.headers["Location"]
-print("UPLOAD URL MIL GAYA")
+print("UPLOAD INIT:", init.status_code, init.text[:300])
+upload_url = init.headers.get("Location")
+if not upload_url:
+    print("UPLOAD START NAHI HUA")
+    raise SystemExit(1)
 
-with open(VIDEO_FILE, "rb") as f:
-    up = requests.put(upload_url, headers={"Content-Type": "video/mp4"}, data=f)
-print(up.text)
-if "id" in up.json():
-    print("========================================")
-    print("VIDEO UPLOAD HO GAYA! ID:", up.json()["id"])
-    print("https://youtube.com/watch?v=" + up.json()["id"])
-    print("========================================")
-else:
-    print("UPLOAD ERROR")
+up = requests.put(upload_url, data=video_data, headers={"Content-Type": "video/mp4"})
+print("UPLOAD DONE:", up.status_code)
+print(up.text[:500])
+vid = up.json().get("id", "")
+print("VIDEO ID:", vid)
+open("video_id.txt", "w").write(vid)
+print("HO GAYA - VIDEO UPLOAD")
