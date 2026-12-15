@@ -10,5 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: System Start
-        run: echo "Nirankari System Start Ho Gaya"
+      - name: Python Setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Title Script Banao
+        run: python main.py
+      - name: Check Output
+        run: ls -R output
