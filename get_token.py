@@ -2,7 +2,7 @@ import os
 import urllib.parse
 
 CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "")
-REDIRECT = "urn:ietf:wg:oauth:2.0:oob"
+REDIRECT = "http://localhost"
 
 params = {
     "client_id": CLIENT_ID,
@@ -17,4 +17,4 @@ print("========================================")
 print("IS LINK KO BROWSER ME KHOLO:")
 print(url)
 print("========================================")
-print("Wahan Allow karne ke baad jo CODE milega, usko copy kar ke rakhna.")
+print("Allow karne ke baad browser me ek page khulega jo nahi khulega, uske UPAR wale address me code= likha hoga, usko copy karna.")
