@@ -21,24 +21,28 @@ jobs:
       - name: System Chalao
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
-          pip install -q requests pillow gtts
+          pip install -q requests pillow edge-tts
+          export VIDEO_TYPE="${{ inputs.type }}"
+          if [ -z "$VIDEO_TYPE" ]; then VIDEO_TYPE="short"; fi
+          echo "TYPE IS $VIDEO_TYPE"
           python main.py
-          ls -lh
-          cat title.txt || echo "title missing"
-          python make_thumbnail.py
+          VIDEO_TYPE=$VIDEO_TYPE python make_thumbnail.py
           ls -lh thumbnail.jpg
-          # Audio banao - script se
           python -c "
-          from gtts import gTTS
+          import asyncio, edge_tts
           txt = open('script.txt', encoding='utf-8').read()[:4000]
-          gTTS(txt, lang='hi').save('audio.mp3')
-          print('AUDIO BAN GAYA')
+          async def go():
+              c = edge_tts.Communicate(txt, 'hi-IN-SwaraNeural', rate='-10%')
+              await c.save('audio.mp3')
+              print('NEW AWAAZ BAN GAYI')
+          asyncio.run(go())
           "
-          # Video banao - thumbnail image + audio
-          ffmpeg -loop 1 -i thumbnail.jpg -i audio.mp3 -vf "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2" -shortest -y video.mp4
+          ls -lh audio.mp3
+          if [ "$VIDEO_TYPE" = "long" ]; then VSIZE="1280:720"; else VSIZE="720:1280"; fi
+          echo "VSIZE IS $VSIZE"
+          ffmpeg -loop 1 -i thumbnail.jpg -i audio.mp3 -vf "scale=$VSIZE:force_original_aspect_ratio=decrease,pad=$VSIZE:(ow-iw)/2:(oh-ih)/2,zoompan=z='min(zoom+0.0012,1.25)':d=9999:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=$VSIZE:fps=30" -shortest -y video.mp4
           ls -lh video.mp4
-          # Upload karo
-          python upload.py > upload_log.txt
+          VIDEO_TYPE=$VIDEO_TYPE python upload.py > upload_log.txt
           cat upload_log.txt
           VIDEO_ID=$(grep -o 'watch?v=[A-Za-z0-9_-]*' upload_log.txt | cut -d= -f2 | head -1)
           echo "VIDEO_ID=$VIDEO_ID" >> $GITHUB_ENV
@@ -49,7 +53,6 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           VIDEO_FILE: video.mp4
-          VIDEO_TITLE: "Nirankari Geet"
           VIDEO_PRIVACY: public
       - name: Thumbnail Lagao
         if: env.VIDEO_ID != ''
