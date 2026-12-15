@@ -1,0 +1,27 @@
+name: Test Upload
+on:
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python Setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test Video Banao Aur Upload Karo
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
+          pip install requests -q
+          ffmpeg -loop 1 -i "Satguru-Mata-Sudiksha-Ji-Maharaj (1).png" -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -vf "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2" -shortest -y video.mp4
+          ls -lh video.mp4
+          python upload.py
+        env:
+          YOUTUBE_CLIENT_ID: ${{ vars.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          VIDEO_FILE: video.mp4
+          VIDEO_TITLE: "Test - Nirankari Geet | Dhan Nirankari Ji"
+          VIDEO_DESC: "Ye test video hai, system check karne ke liye.\n\nPyar se kahiye Dhan Nirankari Ji"
+          VIDEO_PRIVACY: private
