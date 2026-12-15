@@ -1,55 +1,40 @@
-import os
-import json
-import urllib.request
-import datetime
-import time
+import os, random
 
-API_KEY = os.environ.get("GEMINI_API_KEY", "")
-today = str(datetime.date.today())
-MODEL = "gemini-flash-lite-latest"
+try:
+    import google.generativeai as genai
+    GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+    if GEMINI_KEY:
+        genai.configure(api_key=GEMINI_KEY)
+        model = genai.GenerativeModel("gemini-flash-lite-latest")
+        prompt = "Ek Nirankari Sakhi ka best YouTube title aur 800 shabdon ki shuddh Hindi Devanagari me sakhi likho. Mandir, masjid, gurudwara, diya, agarbatti shabd mat likhna. Pehli line Title: se shuru karo. Format:\nTitle: ...\nScript: ..."
+        res = model.generate_content(prompt)
+        text = res.text.strip()
+        print(text[:500])
+    else:
+        raise Exception("No Key")
+except Exception as e:
+    print("Gemini fail, fallback use kar rahe:", e)
+    text = """Title: Nirankari Sakhi | Satguru Ki Kirpa Se Jeevan Badal Gaya
+Script: Sadh sangat ji pyar se kahna dhan nirankari ji. Aaj ki sakhi shuru karne se pehle ek baat kaan khol kar sun lo. Jo insaan satguru par bharosa karta hai, uska jeevan kabhi khali nahi rehta. Ek bhakt tha, bahut dukhi tha, usne satguru ke vachan ko pakad liya. Dheere dheere uske jeevan me shanti aa gayi. Usne samjha, sukh bahar nahi, andar hai. Satguru kehte hain, mann ko shant rakho, sab mil jayega. Pyar se kahna dhan nirankari ji."""
 
-def ask_gemini(prompt):
-    if not API_KEY:
-        return "GEMINI KEY NAHI MILI"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}"
-    data = {"contents": [{"parts": [{"text": prompt}]}]}
-    for attempt in range(3):
-        req = urllib.request.Request(url, data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=90) as res:
-                j = json.loads(res.read())
-                return j["candidates"][0]["content"]["parts"][0]["text"]
-        except Exception as e:
-            print(f"Try {attempt+1} fail: {e}, 10 sec wait karke fir try karenge")
-            time.sleep(10)
-    return "ERROR: 3 baar try kiya, Gemini busy hai"
+# Title aur Script alag karo
+title = "Nirankari Sakhi | Dhan Nirankari Ji"
+script = text
+if "Title:" in text:
+    try:
+        parts = text.split("Title:", 1)[1].split("Script:", 1)
+        title = parts[0].strip().replace("\n", " ")[:90]
+        if len(parts) > 1:
+            script = parts[1].strip()
+    except:
+        pass
 
-short_prompt = f"""Tum Nirankari channel ke liye 30 second ka Nirankari Song likho.
-Aaj ki date: {today}
-- Pehle ek Top Searchable Title do
-- Fir 4 line ka Song, shuddh Hindi Devanagari me
-- Hook strong ho, dil ko chhoo jaye
-- Sirf Title aur Song do"""
+if not script or len(script) < 50:
+    script = "Sadh sangat ji pyar se kahna dhan nirankari ji. Aaj ki sakhi me hum seekhenge ki satguru ki kirpa se jeevan kaise badalta hai. Pyar se kahna dhan nirankari ji."
 
-short_result = ask_gemini(short_prompt)
-
-long_prompt = f"""Tum Nirankari channel ke liye ek Nirankari Sakhi ki script likho.
-Aaj ki date: {today}
-- Pehle ek Top Searchable, Clickable Title do
-- Fir 10 minute ki Sakhi ki script, shuddh Hindi Devanagari me
-- Pehle 40 second me strong Hook ho
-- Beech me kahani, ant me seekh ho
-- Koi mandir, masjid, gurudwara, diya, agarbatti ka zikr mat karna"""
-
-long_result = ask_gemini(long_prompt)
-
-os.makedirs("output", exist_ok=True)
-with open("output/short.txt", "w", encoding="utf-8") as f:
-    f.write(short_result)
-with open("output/long.txt", "w", encoding="utf-8") as f:
-    f.write(long_result)
-
-print("NAYA TITLE AUR SCRIPT BAN GAYA")
-print(short_result[:500])
-print("-----")
-print(long_result[:500])
+with open("title.txt", "w", encoding="utf-8") as f:
+    f.write(title)
+with open("script.txt", "w", encoding="utf-8") as f:
+    f.write(script)
+print("TITLE BAN GAYA:", title)
+print("SCRIPT LENGTH:", len(script))
