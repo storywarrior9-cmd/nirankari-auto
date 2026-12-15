@@ -1,28 +1,35 @@
 import os, requests
 
-CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
-CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
-REFRESH = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
-VIDEO_ID = os.environ.get("VIDEO_ID", "").strip()
-THUMB_FILE = os.environ.get("THUMB_FILE", "thumbnail.jpg")
+CID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
+CSEC = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
+REF = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
+VID = os.environ.get("VIDEO_ID", "").strip()
+THUMB = os.environ.get("THUMB_FILE", "thumbnail.jpg")
+
+print("START THUMB WORK")
+print("VID:", VID)
+print("THUMB FILE:", THUMB)
 
 r = requests.post("https://oauth2.googleapis.com/token", data={
-    "client_id": CLIENT_ID,
-    "client_secret": CLIENT_SECRET,
-    "refresh_token": REFRESH,
+    "client_id": CID,
+    "client_secret": CSEC,
+    "refresh_token": REF,
     "grant_type": "refresh_token"
 })
-【entity-token¦canonical_name=TOKEN】 = r.json()["access_token"]
-print("【entity-TOKEN¦canonical_name=TOKEN】 MIL GAYA")
+j = r.json()
+akey = j.get("access_token", "")
+print("GOT KEY:", len(akey))
 
-with open(THUMB_FILE, "rb") as f:
-    up = requests.post(
-        f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={VIDEO_ID}",
-        headers={"Authorization": f"Bearer {【entity-token¦canonical_name=TOKEN】}", "Content-Type": "image/jpeg"},
-        data=f.read()
-    )
+with open(THUMB, "rb") as f:
+    data = f.read()
+
+up = requests.post(
+    "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + VID,
+    headers={"Authorization": "Bearer " + akey, "Content-Type": "image/jpeg"},
+    data=data
+)
 print(up.text)
 if up.status_code == 200:
-    print("THUMBNAIL LAG GAYA!")
+    print("THUMB OK")
 else:
-    print("THUMBNAIL ERROR")
+    print("THUMB FAIL")
