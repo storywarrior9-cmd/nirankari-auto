@@ -15,9 +15,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Pillow Install Karo
+        run: pip install Pillow
       - name: Title Script Banao
         run: python main.py
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Thumbnail Banao
+        run: python make_thumbnail.py
       - name: Check Output
         run: ls -R output
