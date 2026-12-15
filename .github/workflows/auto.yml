@@ -42,9 +42,7 @@ jobs:
       - name: Images Banao - Cloudflare Se
         run: |
           python make_images.py
-          echo "--- KITNI PHOTO BANI CHECK KARO ---"
           ls -lh shot*.jpg
-          echo "SHOT COUNT:"
           ls shot*.jpg | wc -l
 
       - name: Voice Banao - Hindi Me
@@ -65,21 +63,19 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg -qq
           ls -lh shot*.jpg voice.mp3
-          # Step 1: Har photo se alag 10 sec ka clip banao - Zoom ke saath
-          echo "CLIP 1 BANA RAHE - SHOT 1 - ZOOM IN"
-          ffmpeg -y -loop 1 -i shot1.jpg -filter_complex "[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='min(zoom+0.0015,1.5)':d=300:s=1080:1920:fps=30[v]" -map "[v]" -t 10 clip1.mp4
-          echo "CLIP 2 BANA RAHE - SHOT 2 - ZOOM OUT"
-          ffmpeg -y -loop 1 -i shot2.jpg -filter_complex "[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='if(lte(on,1),1.5,max(zoom-0.0015,1.0))':d=300:s=1080:1920:fps=30[v]" -map "[v]" -t 10 clip2.mp4
-          echo "CLIP 3 BANA RAHE - SHOT 3 - LEFT TO RIGHT"
-          ffmpeg -y -loop 1 -i shot3.jpg -filter_complex "[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1.2':x='(iw-iw/zoom)*on/300':y='(ih-ih/zoom)/2':d=300:s=1080:1920:fps=30[v]" -map "[v]" -t 10 clip3.mp4
-          echo "CLIP 4 BANA RAHE - SHOT 4 - RIGHT TO LEFT"
-          ffmpeg -y -loop 1 -i shot4.jpg -filter_complex "[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1.2':x='(iw-iw/zoom)*(1-on/300)':y='(ih-ih/zoom)/2':d=300:s=1080:1920:fps=30[v]" -map "[v]" -t 10 clip4.mp4
-          echo "CLIP 5 BANA RAHE - SHOT 5 - ZOOM IN"
-          ffmpeg -y -loop 1 -i shot5.jpg -filter_complex "[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='min(zoom+0.0015,1.5)':d=300:s=1080:1920:fps=30[v]" -map "[v]" -t 10 clip5.mp4
-          echo "CLIP 6 BANA RAHE - SHOT 6 - ZOOM OUT"
-          ffmpeg -y -loop 1 -i shot6.jpg -filter_complex "[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='if(lte(on,1),1.5,max(zoom-0.0015,1.0))':d=300:s=1080:1920:fps=30[v]" -map "[v]" -t 10 clip6.mp4
+          echo "CLIP 1 - SHOT 1 - ZOOM IN"
+          ffmpeg -y -loop 1 -i shot1.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1+0.0015*on':d=300:s=1080:1920:fps=30" -t 10 clip1.mp4
+          echo "CLIP 2 - SHOT 2 - ZOOM OUT"
+          ffmpeg -y -loop 1 -i shot2.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1.5-0.0015*on':d=300:s=1080:1920:fps=30" -t 10 clip2.mp4
+          echo "CLIP 3 - SHOT 3 - LEFT TO RIGHT"
+          ffmpeg -y -loop 1 -i shot3.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1.2':x='(iw-iw/zoom)*on/300':y='(ih-ih/zoom)/2':d=300:s=1080:1920:fps=30" -t 10 clip3.mp4
+          echo "CLIP 4 - SHOT 4 - RIGHT TO LEFT"
+          ffmpeg -y -loop 1 -i shot4.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1.2':x='(iw-iw/zoom)*(1-on/300)':y='(ih-ih/zoom)/2':d=300:s=1080:1920:fps=30" -t 10 clip4.mp4
+          echo "CLIP 5 - SHOT 5 - ZOOM IN"
+          ffmpeg -y -loop 1 -i shot5.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1+0.0015*on':d=300:s=1080:1920:fps=30" -t 10 clip5.mp4
+          echo "CLIP 6 - SHOT 6 - ZOOM OUT"
+          ffmpeg -y -loop 1 -i shot6.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1.5-0.0015*on':d=300:s=1080:1920:fps=30" -t 10 clip6.mp4
           ls -lh clip*.mp4
-          # Step 2: 6 clip ko jodo + voice lagao
           echo "6 CLIP JOD RAHE HAIN"
           echo "file 'clip1.mp4'" > list.txt
           echo "file 'clip2.mp4'" >> list.txt
