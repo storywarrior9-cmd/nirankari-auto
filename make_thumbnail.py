@@ -1,27 +1,42 @@
 import os
 import glob
+import re
 from PIL import Image, ImageDraw, ImageFont
 
 os.makedirs("output", exist_ok=True)
 
-# 1. Title nikalo
 title = "Nirankari Sakhi"
 try:
     with open("output/long.txt", encoding="utf-8") as f:
         text = f.read()
-        for line in text.splitlines():
-            clean = line.replace("*","").replace("#","").strip()
-            if "Title" in line and len(clean) > 10 and "---" not in clean:
-                if ":" in clean:
-                    title = clean.split(":",1)[1].strip()
-                else:
-                    title = clean
+        lines = text.splitlines()
+        # Pehle Title: wali line dhoondo
+        found = False
+        for line in lines:
+            clean = line.replace("*","").replace("#","").replace("**","").strip()
+            if not clean or "---" in clean:
+                continue
+            low = clean.lower()
+            if "title" in low and ":" in clean and len(clean) > 12:
+                title = clean.split(":",1)[1].strip()
+                found = True
                 break
-        title = title[:60]
-except:
-    pass
+        # Agar Title: na mile to pehli lambi line hi Title hai
+        if not found:
+            for line in lines:
+                clean = line.replace("*","").replace("#","").replace("**","").strip()
+                if len(clean) > 20 and "---" not in clean and "script" not in clean.lower() and "sakhi" in clean.lower():
+                    title = clean
+                    break
+                if len(clean) > 20 and "---" not in clean:
+                    title = clean
+                    break
+        title = re.sub(r"[^A-Za-z0-9\u0900-\u097F ,|!?.:;'\-]", "", title).strip()[:60]
+        if not title:
+            title = "Nirankari Sakhi"
+except Exception as e:
+    print(f"Title read fail: {e}")
 
-# 2. Mata Ji wali photo dhoondo - naam kuch bhi ho
 mata_path = None
 for p in glob.glob("*.png"):
     if p.lower() != "thumbnail.png":
@@ -32,25 +47,20 @@ if not mata_path:
         mata_path = p
         break
 
-# 3. Thumbnail banao 1280x720
 W, H = 1280, 720
 img = Image.new("RGB", (W, H), (180, 0, 0))
 draw = ImageDraw.Draw(img)
 
-# Right side me Mata Ji ki photo - chehra same rahega
 if mata_path:
     try:
         mata = Image.open(mata_path).convert("RGB")
-        # Right side 620px me photo, aspect ratio same rakhenge
         mata_h = H
         mata_w = int(mata.width * mata_h / mata.height)
         mata = mata.resize((mata_w, mata_h))
-        # Right se chipkao, left thoda kaato taaki chehra beech me aaye
         x = W - mata_w
         if x < 550:
             x = 550
         img.paste(mata, (x, 0))
-        # Left side par kala parda taaki likhai saaf dikhe
         draw.rectangle([0, 0, 680, H], fill=(0,0,0))
         draw.rectangle([0, 0, 700, H], fill=(180,0,0))
     except Exception as e:
@@ -65,11 +75,9 @@ except:
     font_mid = ImageFont.load_default()
     font_small = ImageFont.load_default()
 
-# Upar peeli patti
 draw.rectangle([0, 0, 700, 110], fill=(255, 193, 7))
 draw.text((30, 20), "NIRANKARI SAKHI", fill=(0,0,0), font=font_big)
 
-# Title 3 line me
 words = title.split()
 l1 = " ".join(words[:4])
 l2 = " ".join(words[4:8])
