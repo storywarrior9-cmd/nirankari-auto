@@ -1,67 +1,71 @@
 name: Nirankari Auto
+
 on:
+  workflow_dispatch:
+    inputs:
+      video_type:
+        description: 'short ya long'
+        required: true
+        default: 'short'
   schedule:
     - cron: '30 1 * * *'
     - cron: '30 12 * * 1,3,5'
-  workflow_dispatch:
-    inputs:
-      type:
-        description: 'short ya long'
-        required: false
-        default: 'short'
+
 jobs:
-  run:
+  build:
     runs-on: ubuntu-latest
+    env:
+      VIDEO_TYPE: ${{ github.event.inputs.video_type || 'short' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Code Uthao
+        uses: actions/checkout@v4
+
       - name: Python Setup
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: System Chalao
+
+      - name: Zaroori Cheez Install Karo
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
-          pip install -q requests pillow edge-tts
-          export VIDEO_TYPE="${{ inputs.type }}"
-          if [ -z "$VIDEO_TYPE" ]; then VIDEO_TYPE="short"; fi
-          echo "TYPE IS $VIDEO_TYPE"
-          VIDEO_TYPE=$VIDEO_TYPE python main.py
-          VIDEO_TYPE=$VIDEO_TYPE python make_images.py
-          ls -lh shot*.jpg thumbnail.jpg
+          pip install requests Pillow edge-tts rembg onnxruntime
+
+      - name: Title Script Banao - Gemini Se
+        run: python main.py
+
+      - name: Images Banao - Cloudflare Se
+        run: python make_images.py
+
+      - name: Voice Banao - Hindi Me
+        run: |
           python -c "
-          import asyncio, edge_tts
-          txt = open('script.txt', encoding='utf-8').read()[:4000]
-          async def go():
+          import asyncio, edge_tts, re
+          txt = open('script.txt', encoding='utf-8').read()
+          txt = txt.replace('\n',' ')
+          async def main():
               c = edge_tts.Communicate(txt, 'hi-IN-SwaraNeural', rate='-10%')
-              await c.save('audio.mp3')
-              print('NEW AWAAZ BAN GAYI')
-          asyncio.run(go())
+              await c.save('voice.mp3')
+          asyncio.run(main())
+          print('VOICE BAN GAYI')
           "
-          ls -lh audio.mp3
-          if [ "$VIDEO_TYPE" = "long" ]; then VSIZE="1280:720"; else VSIZE="720:1280"; fi
-          echo "VSIZE IS $VSIZE"
-          printf "file 'shot1.jpg'\nduration 8\nfile 'shot2.jpg'\nduration 8\nfile 'shot3.jpg'\nduration 8\nfile 'shot4.jpg'\nduration 8\nfile 'shot5.jpg'\nduration 8\nfile 'shot6.jpg'\nduration 8\n" > list.txt
-          cat list.txt
-          ffmpeg -f concat -safe 0 -i list.txt -i audio.mp3 -vf "scale=$VSIZE:force_original_aspect_ratio=increase,crop=$VSIZE,format=yuv420p" -shortest -y video.mp4
-          ls -lh video.mp4
-          VIDEO_TYPE=$VIDEO_TYPE python upload.py > upload_log.txt
-          cat upload_log.txt
-          VIDEO_ID=$(grep -o 'watch?v=[A-Za-z0-9_-]*' upload_log.txt | cut -d= -f2 | head -1)
-          echo "VIDEO_ID=$VIDEO_ID" >> $GITHUB_ENV
-          echo "Video ID: $VIDEO_ID"
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          YOUTUBE_CLIENT_ID: ${{ vars.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          VIDEO_FILE: video.mp4
-          VIDEO_PRIVACY: public
+
+      - name: Video Jodo
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg -qq
+          ls -lh shot*.jpg voice.mp3
+          # 6 shot, har shot 10 sec
+          ffmpeg -y -loop 1 -t 10 -i shot1.jpg -loop 1 -t 10 -i shot2.jpg -loop 1 -t 10 -i shot3.jpg -loop 1 -t 10 -i shot4.jpg -loop 1 -t 10 -i shot5.jpg -loop 1 -t 10 -i shot6.jpg -i voice.mp3 -filter_complex "[0:v][1:v][2:v][3:v][4:v][5:v]concat=n=6:v=1:a=0,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]" -map "[v]" -map 6:a -c:v libx264 -c:a aac -shortest final.mp4
+          ls -lh final.mp4
+
+      - name: YouTube Par Upload Karo
+        run: python upload.py
+
       - name: Thumbnail Lagao
-        if: env.VIDEO_ID != ''
         run: python set_thumbnail.py
-        env:
-          YOUTUBE_CLIENT_ID: ${{ vars.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          VIDEO_ID: ${{ env.VIDEO_ID }}
-          THUMB_FILE: thumbnail.jpg
