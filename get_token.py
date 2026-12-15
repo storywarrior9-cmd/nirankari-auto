@@ -1,8 +1,11 @@
 import os
 import urllib.parse
 
-CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "")
+CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
 REDIRECT = "http://localhost"
+
+print("CLIENT_ID START:", CLIENT_ID[:15])
+print("CLIENT_ID LENGTH:", len(CLIENT_ID))
 
 params = {
     "client_id": CLIENT_ID,
@@ -17,4 +20,3 @@ print("========================================")
 print("IS LINK KO BROWSER ME KHOLO:")
 print(url)
 print("========================================")
-print("Allow karne ke baad browser me ek page khulega jo nahi khulega, uske UPAR wale address me code= likha hoga, usko copy karna.")
