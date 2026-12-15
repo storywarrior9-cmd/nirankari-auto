@@ -26,8 +26,8 @@ jobs:
           if [ -z "$VIDEO_TYPE" ]; then VIDEO_TYPE="short"; fi
           echo "TYPE IS $VIDEO_TYPE"
           python main.py
-          VIDEO_TYPE=$VIDEO_TYPE python make_thumbnail.py
-          ls -lh thumbnail.jpg
+          VIDEO_TYPE=$VIDEO_TYPE python make_images.py
+          ls -lh shot*.jpg thumbnail.jpg
           python -c "
           import asyncio, edge_tts
           txt = open('script.txt', encoding='utf-8').read()[:4000]
@@ -40,7 +40,9 @@ jobs:
           ls -lh audio.mp3
           if [ "$VIDEO_TYPE" = "long" ]; then VSIZE="1280:720"; else VSIZE="720:1280"; fi
           echo "VSIZE IS $VSIZE"
-          ffmpeg -loop 1 -i thumbnail.jpg -i audio.mp3 -vf "scale=$VSIZE:force_original_aspect_ratio=decrease,pad=$VSIZE:(ow-iw)/2:(oh-ih)/2,zoompan=z='min(zoom+0.0012,1.25)':d=9999:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=$VSIZE:fps=30" -shortest -y video.mp4
+          printf "file 'shot1.jpg'\nduration 8\nfile 'shot2.jpg'\nduration 8\nfile 'shot3.jpg'\nduration 8\nfile 'shot4.jpg'\nduration 8\nfile 'shot5.jpg'\nduration 8\nfile 'shot6.jpg'\nduration 8\n" > list.txt
+          cat list.txt
+          ffmpeg -f concat -safe 0 -i list.txt -i audio.mp3 -vf "scale=$VSIZE:force_original_aspect_ratio=decrease,pad=$VSIZE:(ow-iw)/2:(oh-ih)/2,format=yuv420p" -shortest -y video.mp4
           ls -lh video.mp4
           VIDEO_TYPE=$VIDEO_TYPE python upload.py > upload_log.txt
           cat upload_log.txt
