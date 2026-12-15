@@ -5,48 +5,20 @@ import datetime
 
 API_KEY = os.environ.get("GEMINI_API_KEY", "")
 today = str(datetime.date.today())
-
-def list_models():
-    # Pehle pata karo kaun se model available hai
-    for ver in ["v1beta", "v1"]:
-        try:
-            url = f"https://generativelanguage.googleapis.com/{ver}/models?key={API_KEY}"
-            with urllib.request.urlopen(url, timeout=30) as res:
-                j = json.loads(res.read())
-                names = [m.get("name","") for m in j.get("models",[])]
-                print(f"Available models in {ver}: {names}")
-                return names
-        except Exception as e:
-            print(f"List {ver} fail: {e}")
-    return []
+MODEL = "gemini-flash-lite-latest"
 
 def ask_gemini(prompt):
     if not API_KEY:
         return "GEMINI KEY NAHI MILI"
-    models = list_models()
-    # Jo model mile, unme se flash wala pehle try karo
-    try_list = []
-    for m in models:
-        if "flash" in m.lower():
-            try_list.append(m.replace("models/",""))
-    # Agar list nahi mili to ye wale try karo
-    if not try_list:
-        try_list = ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-flash-latest", "gemini-pro", "gemini-1.5-flash-8b"]
-    print(f"Trying models: {try_list}")
-    for model in try_list:
-        for ver in ["v1beta", "v1"]:
-            url = f"https://generativelanguage.googleapis.com/{ver}/models/{model}:generateContent?key={API_KEY}"
-            data = {"contents": [{"parts": [{"text": prompt}]}]}
-            req = urllib.request.Request(url, data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
-            try:
-                with urllib.request.urlopen(req, timeout=60) as res:
-                    j = json.loads(res.read())
-                    print(f"SUCCESS with {ver}/{model}")
-                    return j["candidates"][0]["content"]["parts"][0]["text"]
-            except Exception as e:
-                print(f"Fail {ver}/{model}: {e}")
-                continue
-    return "ERROR: Koi bhi Gemini Model nahi chala"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}"
+    data = {"contents": [{"parts": [{"text": prompt}]}]}
+    req = urllib.request.Request(url, data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as res:
+            j = json.loads(res.read())
+            return j["candidates"][0]["content"]["parts"][0]["text"]
+    except Exception as e:
+        return f"ERROR: {e}"
 
 short_prompt = f"""Tum Nirankari channel ke liye 30 second ka Nirankari Song likho.
 Aaj ki date: {today}
