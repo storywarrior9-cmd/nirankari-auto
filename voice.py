@@ -1,10 +1,11 @@
 import asyncio, edge_tts, re
 
+# 1. Script padho
 txt = open('script.txt', encoding='utf-8').read().strip()
 txt = txt.replace("\n", " ")
 txt = re.sub(r'\s+', ' ', txt)
 
-# Awaaz ke liye DOUBLE SAAF - agar galti se link/code aa bhi gaya to hat jayega
+# 2. Link / Code / English sab hatao - sirf Hindi bachegi
 txt = re.sub(r'https?://\S+', '', txt)
 txt = re.sub(r'www\.\S+', '', txt)
 txt = re.sub(r'\S+\.com\S*', '', txt)
@@ -12,28 +13,20 @@ txt = re.sub(r'\S+\.in\S*', '', txt)
 txt = re.sub(r'<[^>]+>', '', txt)
 txt = re.sub(r'\{[^}]*\}', '', txt)
 txt = re.sub(r'\[[^\]]*\]', '', txt)
-txt = txt.replace("`", "").replace("*", "").replace("#", "").replace("_", "")
+txt = txt.replace("`", "").replace("*", "").replace("#", "").replace("_", "").replace("<", "").replace(">", "").replace("/", " ")
+# Code wale shabd bhi hatao
+txt = txt.replace("speak", "").replace("voice", "").replace("prosody", "").replace("version", "").replace("xmlns", "").replace("xml", "").replace("lang", "")
 txt = re.sub(r'[A-Za-z]+', '', txt)
 txt = txt.replace("निरंकारी", "निरंकार")
-# Link / code jaisa shabd bhi aaye to hata do
-txt = txt.replace("लिंक", "").replace("कोड", "").replace("एच टी टी पी", "")
+txt = re.sub(r'\s+', ' ', txt).strip()
 
-txt = txt.replace("।", "। <break time='800ms'/>")
-txt = txt.replace(".", ". <break time='800ms'/>")
-txt = txt.replace(",", ", <break time='400ms'/>")
-txt = txt.replace("धन निरंकार जी", "<break time='500ms'/> धन निरंकार जी <break time='800ms'/>")
+print("SAAF SCRIPT:", txt[:300])
 
-ssml = f"""<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='hi-IN'>
-<voice name='hi-IN-MadhurNeural'>
-<prosody rate='-15%' pitch='-2Hz' volume='+10%'>
-{txt}
-</prosody>
-</voice>
-</speak>"""
-
+# 3. Awaaz banao - SSML NAHI, seedha saada text
+# rate -15% = dheere, pitch -2Hz = bhari awaaz
 async def main():
-    c = edge_tts.Communicate(ssml, 'hi-IN-MadhurNeural')
+    c = edge_tts.Communicate(txt, 'hi-IN-MadhurNeural', rate='-15%', pitch='-2Hz', volume='+10%')
     await c.save('voice.mp3')
-    print("VOICE BAN GAYI - LINK CODE NAHI PADEGI")
+    print("VOICE BAN GAYI - SIRF KAHANI BOLEGI, KOI CODE NAHI")
 
 asyncio.run(main())
