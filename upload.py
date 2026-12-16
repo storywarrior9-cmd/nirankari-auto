@@ -8,7 +8,6 @@ print("CLIENT_ID MILA:", "HAAN" if CLIENT_ID else "NAHI")
 print("REFRESH MILA:", "HAAN" if REFRESH else "NAHI")
 
 title = open("title.txt", encoding="utf-8").read().strip() if os.path.exists("title.txt") else "धन निरंकार जी"
-# Galat wala pakka sahi karo
 title = title.replace("निरंकारी", "निरंकार")
 desc = title + "\n\nधन निरंकार जी\n\n#धननिरंकारजी #निरंकारी #साखी #गीत #भक्ति"
 
@@ -30,13 +29,14 @@ if r.status_code != 200:
 
 token = r.json()["access_token"]
 
-# 2. Video Upload karo
-print("VIDEO UPLOAD HO RAHA HAI...")
+# 2. Video Upload karo - UNLISTED ME
+print("VIDEO UPLOAD HO RAHA HAI - UNLISTED ME...")
 with open("final.mp4", "rb") as f:
     video_data = f.read()
 
 headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
-meta = {"snippet": {"title": title[:100], "description": desc, "categoryId": "22"}, "status": {"privacyStatus": "public"}}
+# Yahi line badli hai - public ki jagah unlisted
+meta = {"snippet": {"title": title[:100], "description": desc, "categoryId": "22"}, "status": {"privacyStatus": "unlisted"}}
 init = requests.post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", headers=headers, json=meta)
 print("UPLOAD INIT:", init.status_code, init.text[:300])
 upload_url = init.headers.get("Location")
@@ -50,4 +50,4 @@ print(up.text[:500])
 vid = up.json().get("id", "")
 print("VIDEO ID:", vid)
 open("video_id.txt", "w").write(vid)
-print("HO GAYA - VIDEO UPLOAD")
+print("HO GAYA - VIDEO UNLISTED ME UPLOAD")
