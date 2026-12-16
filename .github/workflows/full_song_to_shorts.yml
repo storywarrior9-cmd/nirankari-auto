@@ -12,20 +12,21 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: incoming-song-to-shorts
   cancel-in-progress: false
 
 jobs:
-  make-and-upload-shorts:
+  make-and-queue-shorts:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout testing branch
         uses: actions/checkout@v4
         with:
           ref: testing-fix
+          fetch-depth: 0
 
       - name: Install FFmpeg and Python libraries
         run: |
@@ -34,24 +35,29 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests Pillow numpy soundfile
 
-      - name: Cut song, create vertical videos
+      - name: Cut song and create vertical videos
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           VIDEO_TYPE: short
         run: python process_incoming_songs.py
 
-      - name: Upload each Short publicly to YouTube
+      - name: Save generated Shorts in daily publishing queue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python queue_shorts.py
+
+      - name: Publish only one Short today
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python upload_shorts.py
+        run: python upload_one_queued_short.py
 
-      - name: Save upload links
+      - name: Save generated files and upload link
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: uploaded-shorts-and-logs
+          name: daily-short-processing
           path: |
             uploaded_video_links.txt
             shorts_output/*.mp3
