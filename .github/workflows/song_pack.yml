@@ -31,8 +31,8 @@ jobs:
 
       - name: Generate lyrics and music prompt
         env:
-          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
-          SONG_THEME: \${{ inputs.theme }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SONG_THEME: ${{ inputs.theme }}
         run: python make_song_pack.py
 
       - name: Save song package
