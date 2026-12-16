@@ -168,6 +168,10 @@ def upload(path, token, terms):
 queue = pathlib.Path("shorts_queue")
 queue.mkdir(exist_ok=True)
 videos = sorted(queue.glob("*.mp4"))
+priority_file = pathlib.Path("queue_priority.txt")
+priority = priority_file.read_text(encoding="utf-8").splitlines() if priority_file.exists() else []
+priority = [name for name in priority if (queue / name).is_file()]
+videos = [queue / name for name in priority] + [v for v in videos if v.name not in set(priority)]
 if not videos:
     print("No pending Shorts in queue. Nothing to upload today.")
     raise SystemExit(0)
@@ -184,6 +188,9 @@ except Exception as exc:
 
 video_id = upload(selected, token, search_terms)
 selected.unlink()
+if priority_file.exists():
+    remaining_priority = [name for name in priority_file.read_text(encoding="utf-8").splitlines() if name != selected.name]
+    priority_file.write_text("\n".join(remaining_priority) + ("\n" if remaining_priority else ""), encoding="utf-8")
 pathlib.Path("uploaded_video_links.txt").write_text(
     f"https://youtu.be/{video_id}\n", encoding="utf-8"
 )
@@ -193,7 +200,7 @@ subprocess.run(
     check=True,
 )
 subprocess.run(
-    ["git", "add", "-A", "shorts_queue", "uploaded_video_links.txt"],
+    ["git", "add", "-A", "shorts_queue", "queue_priority.txt", "uploaded_video_links.txt"],
     check=True,
 )
 subprocess.run(
