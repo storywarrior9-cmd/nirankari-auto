@@ -1,12 +1,31 @@
-import os, re, random, json, requests
+import os, re, requests
 
 API = os.environ.get("GEMINI_API_KEY", "").strip()
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 print("TYPE:", VTYPE)
 
-def only_hindi(text):
+def saaf_karo(text):
+    # Link hatayo - https, http, www, .com, .in sab
+    text = re.sub(r'https?://\S+', '', text)
+    text = re.sub(r'www\.\S+', '', text)
+    text = re.sub(r'\S+\.com\S*', '', text)
+    text = re.sub(r'\S+\.in\S*', '', text)
+    text = re.sub(r'\S+\.org\S*', '', text)
+    # Code hatayo - ``` , < > , { } , [ ] , (link) sab
+    text = re.sub(r'```.*?```', '', text, flags=re.DOTALL)
+    text = re.sub(r'`[^`]*`', '', text)
+    text = re.sub(r'<[^>]+>', '', text)
+    text = re.sub(r'\{[^}]*\}', '', text)
+    text = re.sub(r'\[[^\]]*\]', '', text)
+    text = re.sub(r'\([^)]*http[^)]*\)', '', text)
+    # Markdown hatayo - ** ## * #
+    text = text.replace("**", "").replace("##", "").replace("##", "").replace("*", "").replace("#", "")
+    # English / Roman hatayo
     text = re.sub(r'[A-Za-z]+', '', text)
+    # English number ko Hindi me badlo
     text = text.replace("0","०").replace("1","१").replace("2","२").replace("3","३").replace("4","४").replace("5","५").replace("6","६").replace("7","७").replace("8","८").replace("9","९")
+    # Galat wala sahi karo
+    text = text.replace("निरंकारी", "निरंकार")
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
 
@@ -28,16 +47,16 @@ def gemini_call(prompt):
 BASE_RULE = """
 TUM SIRF SHUDDH HINDI DEVNAGARI ME LIKHOGE.
 - Ek bhi English word mat likhna. Ek bhi Roman mat likhna.
+- Koi link mat likhna. Koi https, http, www, .com mat likhna.
+- Koi code mat likhna. Koi bracket, star, hashtag mat likhna.
 - Hamesha likhna: धन निरंकार जी - kabhi bhi धन निरंकारी जी mat likhna.
-- Title, script, geet, sab kuch sirf Devanagari me ho.
-- Jaise: धन निरंकार जी, सतगुरु माता जी, साखी, गीत, प्रेम, भक्ति - sab Devanagari me likhna.
+- Sirf kahani / geet likhna, jo bolne layak ho.
 - Mandir, Masjid, Gurudwara, Diya, Agarbatti, Om jaisa koi shabd mat likhna.
-- Koi English number mat likhna, sirf Devanagari ank (१२३) likhna.
 """
 
 if VTYPE == "long":
     PROMPT = BASE_RULE + """
-    Ek Nirankari Sakhi ki script banao, jo YouTube Long Video ke liye ho.
+    Ek Nirankari Sakhi ki script banao, jo bolne ke liye ho.
     - Title: 1 line, chhota, viral, Devanagari me. Jaise: धन निरंकार जी | इस साखी को सुनकर मन शांत हो जाएगा
     - Script: 1200 se 1500 shabd, 3 bhag me: shuruaat me hook, beech me sakhi, ant me sandesh.
     - Bhasha bahut saral, prem bhari, slow bolne layak.
@@ -49,7 +68,7 @@ if VTYPE == "long":
     """
 else:
     PROMPT = BASE_RULE + """
-    Ek Nirankari Geet banao, jo YouTube Short ke liye ho, 60 second ka.
+    Ek Nirankari Geet banao, jo bolne / gaane ke liye ho, 60 second ka.
     - Title: 1 line, chhota, viral, Devanagari me.
     - Geet: 4 antra, har antra 4 line, lay me, gaane layak.
     - Har line chhoti, 8-10 shabd se zyada nahi.
@@ -79,14 +98,11 @@ m2 = re.search(r'SCRIPT:\s*(.+)', out, re.DOTALL)
 if m2:
     script = m2.group(1).strip()
 
-# Galat wala pakka sahi karo
-title = title.replace("निरंकारी", "निरंकार").replace("Nirankari", "Nirankar").replace("NIRANKARI", "NIRANKAR")
-script = script.replace("निरंकारी", "निरंकार").replace("Nirankari", "Nirankar").replace("NIRANKARI", "NIRANKAR")
-
-title = only_hindi(title)
-script = only_hindi(script)
+title = saaf_karo(title)
+script = saaf_karo(script)
 
 print("FINAL TITLE:", title)
+print("FINAL SCRIPT:", script[:300])
 open("title.txt", "w", encoding="utf-8").write(title)
 open("script.txt", "w", encoding="utf-8").write(script)
-print("SAVED title.txt + script.txt")
+print("SAVED - LINK CODE HATA DIYA")
