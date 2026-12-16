@@ -4,6 +4,7 @@ import math
 import pathlib
 import subprocess
 import os
+import json
 import numpy as np
 import soundfile as sf
 
@@ -51,8 +52,21 @@ def cuts_for(path, total):
 
 def main():
     songs = sorted(p for p in IN_DIR.iterdir() if p.is_file() and p.suffix.lower() in {".mp3",".m4a",".wav",".aac"})
+    # On an upload-triggered run, process only newly added/modified audio.
+    # This prevents old songs from being uploaded again every time another song arrives.
+    event_file = os.environ.get("GITHUB_EVENT_PATH", "")
+    if event_file and pathlib.Path(event_file).exists():
+        try:
+            event = json.loads(pathlib.Path(event_file).read_text(encoding="utf-8"))
+            head = event.get("head_commit") or {}
+            changed = set(head.get("added", []) + head.get("modified", []))
+            incoming_changed = {pathlib.Path(name).name for name in changed if name.startswith("incoming/")}
+            if incoming_changed:
+                songs = [p for p in songs if p.name in incoming_changed]
+        except Exception as exc:
+            print("Could not read changed-file list; processing all incoming audio:", exc)
     if not songs:
-        raise SystemExit("No audio found in incoming/.")
+        raise SystemExit("No new audio found in incoming/. For a manual run, check the incoming folder.")
     AUDIO_DIR.mkdir(exist_ok=True)
     VIDEO_DIR.mkdir(exist_ok=True)
     segments = []
