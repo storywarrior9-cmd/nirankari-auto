@@ -11,7 +11,7 @@ params = {
     "client_id": CLIENT_ID,
     "redirect_uri": REDIRECT,
     "response_type": "code",
-    "scope": "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube",
+    "scope": "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/yt-analytics.readonly",
     "access_type": "offline",
     "prompt": "consent"
 }
