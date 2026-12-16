@@ -85,11 +85,11 @@ def build_metadata(path, terms):
     song_name = clean_song_name(path)
     # Use the best-performing relevant phrase only when it adds useful context.
     best_phrase = terms[0][0] if terms else ""
-    title_parts = [song_name]
+    title_prefix = song_name
     if best_phrase and best_phrase.casefold() not in song_name.casefold():
-        title_parts.append(best_phrase)
-    title = " | ".join(title_parts + ["धन निरंकार जी"])
-    title = title[:100].rstrip(" |")
+        title_prefix += " | " + best_phrase
+    suffix = " | धन निरंकार जी"
+    title = title_prefix[:100 - len(suffix)].rstrip(" |") + suffix
 
     tags = [
         "धन निरंकार जी", "निरंकारी भजन", "निरंकारी", "भक्ति भजन",
