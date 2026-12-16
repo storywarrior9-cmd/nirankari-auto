@@ -1,5 +1,5 @@
 import os, glob, requests, base64, random
-from PIL import Image
+from PIL import Image, ImageFilter, ImageEnhance
 from io import BytesIO
 
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
@@ -86,10 +86,18 @@ for i in range(6):
     # Pehle Gemini se ek saath banao - Mata Ji + Nature
     im = gemini_image(mata_file, NATURE[i])
     if im is None:
-        raise SystemExit(
-            "IMAGE GENERATION FAILED. No pasted cutout fallback will be used; "
-            "fix the Gemini image API/quota and rerun to avoid publishing a bad composite."
-        )
+        # Free, quota-independent fallback: use the original full reference photo.
+        # No face replacement, cutout extraction, or pasted subject composite.
+        print("USING ORIGINAL REFERENCE PHOTO LAYOUT (NO GEMINI IMAGE QUOTA REQUIRED)")
+        original = Image.open(mata_file).convert("RGB")
+        bg = original.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(radius=max(12, int(min(W, H) * 0.025))))
+        bg = ImageEnhance.Brightness(bg).enhance(0.62)
+        # Keep the complete original photo intact and centered over a blurred fill.
+        original.thumbnail((int(W * 0.94), int(H * 0.82)), Image.LANCZOS)
+        x = (W - original.width) // 2
+        y = (H - original.height) // 2
+        bg.paste(original, (x, y))
+        im = bg
 
     out = f"shot{i+1}.jpg"
     im.save(out, "JPEG", quality=92)
