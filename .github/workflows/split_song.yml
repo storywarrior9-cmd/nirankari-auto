@@ -1,0 +1,42 @@
+name: Split Uploaded Song into Shorts
+
+on:
+  push:
+    branches:
+      - testing-fix
+    paths:
+      - "incoming/*.mp3"
+      - "incoming/*.m4a"
+      - "incoming/*.wav"
+      - "incoming/*.aac"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  split-song:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout testing branch
+        uses: actions/checkout@v4
+        with:
+          ref: testing-fix
+
+      - name: Install audio tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install numpy soundfile
+
+      - name: Split song at quieter musical moments
+        run: python split_song.py
+
+      - name: Upload ready Shorts
+        uses: actions/upload-artifact@v4
+        with:
+          name: song-shorts
+          path: shorts_output/*.mp3
+          if-no-files-found: error
+          retention-days: 14
