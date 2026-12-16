@@ -35,6 +35,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests Pillow numpy soundfile
 
+      - name: Identify only newly added or modified incoming songs
+        id: changed-songs
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- incoming/ > /tmp/changed-incoming.txt
+          echo "Changed incoming files:"
+          cat /tmp/changed-incoming.txt
+          {
+            echo "NEW_SONG_FILES<<EOF"
+            cat /tmp/changed-incoming.txt
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
       - name: Cut song and create vertical videos
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
