@@ -1,45 +1,169 @@
+#!/usr/bin/env python3
+"""Publish one queued Short, using the channel's own YouTube Search analytics for relevant SEO."""
 import os
 import pathlib
+import re
 import subprocess
+from datetime import date, timedelta
+
 import requests
 
 CID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
 CSEC = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
 REF = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
+ANALYTICS_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
+
+# Only use search phrases that are clearly related to this devotional channel.
+RELEVANT_TERMS = (
+    "nirankari", "nirankरी", "निरंकारी", "निरंकार", "dhan nirankar",
+    "धन निरंकार", "bhajan", "भजन", "devotional", "भक्ति", "सत्संग",
+    "satsang", "hardev", "हरदेव", "mata ji", "माता जी", "सद्गुरु",
+)
+
 
 def access_token():
     if not all([CID, CSEC, REF]):
         raise RuntimeError("YouTube OAuth secrets are missing.")
-    r = requests.post("https://oauth2.googleapis.com/token", data={
-        "client_id": CID, "client_secret": CSEC,
-        "refresh_token": REF, "grant_type": "refresh_token"
-    }, timeout=30)
-    r.raise_for_status()
-    return r.json()["access_token"]
+    response = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": CID,
+            "client_secret": CSEC,
+            "refresh_token": REF,
+            "grant_type": "refresh_token",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    token = response.json().get("access_token")
+    if not token:
+        raise RuntimeError("Google did not return an access token.")
+    return token
 
-def upload(path, token):
-    title = (path.stem.replace("_", " ")[:88] + " | धन निरंकार जी")[:100]
-    description = "धन निरंकार जी 🙏\n\nनिरंकारी भजन से कुछ पावन पंक्तियाँ।\n\n#धननिरंकारजी #निरंकारी #भजन #Shorts"
-    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+
+def channel_search_terms(token):
+    """Return channel search terms and views from the last 28 complete days."""
+    end_date = date.today() - timedelta(days=1)
+    start_date = end_date - timedelta(days=27)
+    params = {
+        "ids": "channel==MINE",
+        "startDate": start_date.isoformat(),
+        "endDate": end_date.isoformat(),
+        "metrics": "views",
+        "dimensions": "insightTrafficSourceDetail",
+        "filters": "insightTrafficSourceType==YT_SEARCH",
+        "sort": "-views",
+        "maxResults": "50",
+    }
+    response = requests.get(
+        ANALYTICS_URL,
+        params=params,
+        headers={"Authorization": "Bearer " + token},
+        timeout=30,
+    )
+    response.raise_for_status()
+    report = response.json()
+    columns = [column.get("name", "") for column in report.get("columnHeaders", [])]
+    terms = []
+    for row in report.get("rows", []):
+        item = dict(zip(columns, row))
+        phrase = str(item.get("insightTrafficSourceDetail", "")).strip()
+        views = int(item.get("views", 0) or 0)
+        if phrase and any(key.casefold() in phrase.casefold() for key in RELEVANT_TERMS):
+            terms.append((phrase, views))
+    return terms, start_date, end_date
+
+
+def clean_song_name(path):
+    name = re.sub(r"_short_?\d+$", "", path.stem, flags=re.IGNORECASE)
+    name = re.sub(r"[_-]+", " ", name)
+    name = re.sub(r"\s+", " ", name).strip()
+    return name or "निरंकारी भजन"
+
+
+def build_metadata(path, terms):
+    song_name = clean_song_name(path)
+    # Use the best-performing relevant phrase only when it adds useful context.
+    best_phrase = terms[0][0] if terms else ""
+    title_parts = [song_name]
+    if best_phrase and best_phrase.casefold() not in song_name.casefold():
+        title_parts.append(best_phrase)
+    title = " | ".join(title_parts + ["धन निरंकार जी"])
+    title = title[:100].rstrip(" |")
+
+    tags = [
+        "धन निरंकार जी", "निरंकारी भजन", "निरंकारी", "भक्ति भजन",
+        "Nirankari Bhajan", "Dhan Nirankar Ji", "Shorts",
+    ]
+    for phrase, _views in terms:
+        phrase = phrase.strip()
+        if phrase and len(phrase) <= 80 and phrase.casefold() not in {t.casefold() for t in tags}:
+            tags.append(phrase)
+    # YouTube's combined tag character limit is 500.
+    final_tags = []
+    used = 0
+    for tag in tags:
+        extra = len(tag) + (1 if final_tags else 0)
+        if used + extra <= 500:
+            final_tags.append(tag)
+            used += extra
+
+    description_lines = [
+        "धन निरंकार जी 🙏",
+        "",
+        f"{song_name} — निरंकारी भजन की मधुर प्रस्तुति।",
+        "",
+        "ऐसे ही भक्ति-भाव से जुड़े भजनों के लिए चैनल से जुड़े रहें।",
+        "",
+        "#धननिरंकारजी #निरंकारीभजन #भजन #Shorts",
+    ]
+    if best_phrase:
+        description_lines.extend(["", f"संबंधित खोज: {best_phrase}"])
+    return title, "\n".join(description_lines), final_tags
+
+
+def upload(path, token, terms):
+    title, description, tags = build_metadata(path, terms)
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+    }
     metadata = {
-        "snippet": {"title": title, "description": description, "categoryId": "10",
-                    "tags": ["धन निरंकार जी", "निरंकारी भजन", "भक्ति", "Shorts"]},
-        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
+        "snippet": {
+            "title": title,
+            "description": description,
+            "categoryId": "10",
+            "tags": tags,
+        },
+        "status": {
+            "privacyStatus": "public",
+            "selfDeclaredMadeForKids": False,
+        },
     }
     init = requests.post(
         "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
-        headers=headers, json=metadata, timeout=30
+        headers=headers,
+        json=metadata,
+        timeout=30,
     )
     init.raise_for_status()
     location = init.headers.get("Location")
     if not location:
         raise RuntimeError("YouTube did not return a resumable upload URL.")
-    with path.open("rb") as f:
-        result = requests.put(location, data=f, headers={"Content-Type": "video/mp4"}, timeout=600)
+    with path.open("rb") as video_file:
+        result = requests.put(
+            location,
+            data=video_file,
+            headers={"Content-Type": "video/mp4"},
+            timeout=600,
+        )
     result.raise_for_status()
     video_id = result.json()["id"]
     print("PUBLIC VIDEO:", "https://youtu.be/" + video_id)
+    print("SEO TITLE:", title)
+    print("SEO TAGS:", ", ".join(tags))
     return video_id
+
 
 queue = pathlib.Path("shorts_queue")
 queue.mkdir(exist_ok=True)
@@ -49,14 +173,32 @@ if not videos:
     raise SystemExit(0)
 
 selected = videos[0]
-video_id = upload(selected, access_token())
+token = access_token()
+try:
+    search_terms, start_date, end_date = channel_search_terms(token)
+    print(f"Loaded {len(search_terms)} relevant channel search terms ({start_date} to {end_date}).")
+except Exception as exc:
+    # SEO analytics must never prevent the scheduled Short from publishing.
+    print("WARNING: Could not load YouTube Search analytics; using safe default SEO:", exc)
+    search_terms = []
+
+video_id = upload(selected, token, search_terms)
 selected.unlink()
 pathlib.Path("uploaded_video_links.txt").write_text(
     f"https://youtu.be/{video_id}\n", encoding="utf-8"
 )
 subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
-subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
-subprocess.run(["git", "add", "-A", "shorts_queue", "uploaded_video_links.txt"], check=True)
-subprocess.run(["git", "commit", "-m", f"Publish queued Short {selected.name}"], check=True)
+subprocess.run(
+    ["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"],
+    check=True,
+)
+subprocess.run(
+    ["git", "add", "-A", "shorts_queue", "uploaded_video_links.txt"],
+    check=True,
+)
+subprocess.run(
+    ["git", "commit", "-m", f"Publish queued Short {selected.name}"],
+    check=True,
+)
 subprocess.run(["git", "push", "origin", "HEAD:testing-fix"], check=True)
 print("Queue remaining:", len(list(queue.glob("*.mp4"))))
