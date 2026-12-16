@@ -86,26 +86,10 @@ for i in range(6):
     # Pehle Gemini se ek saath banao - Mata Ji + Nature
     im = gemini_image(mata_file, NATURE[i])
     if im is None:
-        print("GEMINI FAIL - CLOUDFLARE SE BACKGROUND LE RAHE")
-        im = fallback_bg(NATURE[i])
-        # Fallback me Mata Ji ko neeche chipkao
-        from PIL import ImageFilter
-        mata = Image.open(mata_file).convert("RGBA")
-        r2, g2, b2, a2 = mata.split()
-        a2 = a2.filter(ImageFilter.GaussianBlur(3))
-        mata.putalpha(a2)
-        target_h = int(H * 0.78)
-        mw = int(mata.width * target_h / mata.height)
-        mata_r = mata.resize((mw, target_h), Image.LANCZOS)
-        x = (W - mw) // 2
-        y = H - target_h
-        if mw > W:
-            left = (mw - W) // 2
-            mata_r = mata_r.crop((left, 0, left + W, target_h))
-            x = 0
-        bg = im.convert("RGBA")
-        bg.alpha_composite(mata_r, (x, y))
-        im = bg.convert("RGB")
+        raise SystemExit(
+            "IMAGE GENERATION FAILED. No pasted cutout fallback will be used; "
+            "fix the Gemini image API/quota and rerun to avoid publishing a bad composite."
+        )
 
     out = f"shot{i+1}.jpg"
     im.save(out, "JPEG", quality=92)
