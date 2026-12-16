@@ -4,6 +4,7 @@ import math
 import pathlib
 import subprocess
 import os
+import hashlib
 import numpy as np
 import soundfile as sf
 
@@ -74,11 +75,13 @@ def main():
             print("Skip shorter than 30 sec:", song.name)
             continue
         points = cuts_for(song, total)
+        fingerprint = hashlib.sha256(song.read_bytes()).hexdigest()[:8]
+        unique_stem = f"{song.stem}_{fingerprint}"
         for i,(start,end) in enumerate(zip(points[:-1],points[1:]),1):
             length = end-start
             if not MIN_LEN-.2 <= length <= MAX_LEN+.2:
                 continue
-            out = AUDIO_DIR / f"{song.stem.replace(' ','_')}_short_{i:02d}.mp3"
+            out = AUDIO_DIR / f"{unique_stem.replace(' ','_')}_short_{i:02d}.mp3"
             fade_start = max(0, length-FADE)
             run(["ffmpeg","-y","-ss",f"{start:.3f}","-i",str(song),"-t",f"{length:.3f}",
                  "-vn","-af",f"afade=t=in:st=0:d={FADE},afade=t=out:st={fade_start:.3f}:d={FADE}",
