@@ -1,0 +1,48 @@
+name: Nirankari Song Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: "Song theme (leave blank for a fresh devotional theme)"
+        required: false
+        type: string
+        default: ""
+        
+permissions:
+  contents: read
+
+jobs:
+  create-song-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout testing branch
+        uses: actions/checkout@v4
+        with:
+          ref: testing-fix
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependency
+        run: pip install requests
+
+      - name: Generate lyrics and music prompt
+        env:
+          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
+          SONG_THEME: \${{ inputs.theme }}
+        run: python make_song_pack.py
+
+      - name: Save song package
+        uses: actions/upload-artifact@v4
+        with:
+          name: nirankari-song-package
+          path: |
+            song_title.txt
+            song_lyrics.txt
+            music_prompt.txt
+            SONG_PACKAGE_README.txt
+          if-no-files-found: error
+          retention-days: 14
