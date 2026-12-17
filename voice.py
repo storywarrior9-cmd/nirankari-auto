@@ -28,7 +28,7 @@ txt = txt.replace("।।", "।").replace("..", "।")
 if len(txt) < 100:
     raise SystemExit("Narration text is unexpectedly short.")
 
-def split_text(text, limit=550):
+def split_text(text, limit=1200):
     # Split on Hindi sentence boundaries, then pack short sentences together.
     sentences = re.split(r"(?<=[।!?])\s*", text)
     chunks, current = [], ""
@@ -61,7 +61,7 @@ async def save_chunk(text, destination, index):
     for attempt in range(5):
         try:
             communicate = edge_tts.Communicate(
-                text, VOICE, rate="-8%", pitch="-2Hz", volume="+0%"
+                text, VOICE, rate="+2%", pitch="+0Hz", volume="+0%"
             )
             await communicate.save(str(destination))
             if destination.exists() and destination.stat().st_size > 1000:
