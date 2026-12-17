@@ -33,34 +33,38 @@ if r.status_code != 200:
 
 token = r.json()["access_token"]
 
-analytics_response = requests.get(
-    "https://youtubeanalytics.googleapis.com/v2/reports",
-    params={
-        "ids": "channel==MINE",
-        "startDate": start_date.isoformat(),
-        "endDate": end_date.isoformat(),
-        "metrics": "views",
-        "dimensions": "insightTrafficSourceDetail",
-        "filters": "insightTrafficSourceType==YT_SEARCH",
-        "sort": "-views",
-        "maxResults": "50",
-    },
-    headers={"Authorization": "Bearer " + token},
-    timeout=45,
-)
-analytics_response.raise_for_status()
-analytics_report = analytics_response.json()
-analytics_columns = [x.get("name", "") for x in analytics_report.get("columnHeaders", [])]
-seo_terms = []
-for row in analytics_report.get("rows", []):
-    item = dict(zip(analytics_columns, row))
-    phrase = str(item.get("insightTrafficSourceDetail", "")).strip()
-    if phrase and any(k in phrase.casefold() for k in (
-        "nirankari", "निरंकारी", "निरंकार", "dhan nirankar", "धन निरंकार",
-        "sakhi", "साखी", "bhajan", "भजन", "satsang", "सत्संग",
-        "hardev", "हरदेव", "mata ji", "माता जी", "सद्गुरु"
-    )):
-        seo_terms.append(phrase)
+try:
+    analytics_response = requests.get(
+        "https://youtubeanalytics.googleapis.com/v2/reports",
+        params={
+            "ids": "channel==MINE",
+            "startDate": start_date.isoformat(),
+            "endDate": end_date.isoformat(),
+            "metrics": "views",
+            "dimensions": "insightTrafficSourceDetail",
+            "filters": "insightTrafficSourceType==YT_SEARCH",
+            "sort": "-views",
+            "maxResults": "50",
+        },
+        headers={"Authorization": "Bearer " + token},
+        timeout=45,
+    )
+    analytics_response.raise_for_status()
+    analytics_report = analytics_response.json()
+    analytics_columns = [x.get("name", "") for x in analytics_report.get("columnHeaders", [])]
+    seo_terms = []
+    for row in analytics_report.get("rows", []):
+        item = dict(zip(analytics_columns, row))
+        phrase = str(item.get("insightTrafficSourceDetail", "")).strip()
+        if phrase and any(k in phrase.casefold() for k in (
+            "nirankari", "निरंकारी", "निरंकार", "dhan nirankar", "धन निरंकार",
+            "sakhi", "साखी", "bhajan", "भजन", "satsang", "सत्संग",
+            "hardev", "हरदेव", "mata ji", "माता जी", "सद्गुरु"
+        )):
+            seo_terms.append(phrase)
+except Exception as exc:
+    print("YouTube Search Analytics unavailable; falling back to autocomplete:", exc)
+    seo_terms = []
 # Fetch YouTube search autocomplete suggestions for this Sakhi's actual title/topic.
 try:
     suggestion_response = requests.get(
