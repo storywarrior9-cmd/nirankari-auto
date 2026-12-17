@@ -67,9 +67,9 @@ def cloudflare_background(nature_prompt):
     return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
 
 def cloudflare_story_scene(scene_prompt):
-    """Generate a story-specific image using a Cloudflare FLUX model cascade."""
+    """Generate story-specific visuals with the exact Cloudflare REST body each model requires."""
     if not CF_ACCOUNT or not CF_TOKEN:
-        raise RuntimeError("Cloudflare AI secrets are missing. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.")
+        raise RuntimeError("Cloudflare AI secrets are missing.")
     prompt = (
         "Photorealistic cinematic Indian devotional story scene, widescreen 16:9 composition. "
         "Create a complete realistic scene with natural human anatomy, believable Indian faces, "
@@ -88,12 +88,27 @@ def cloudflare_story_scene(scene_prompt):
         print("Cloudflare image model:", model)
         for attempt in range(4):
             try:
-                response = requests.post(
-                    url,
-                    headers={"Authorization": "Bearer " + CF_TOKEN},
-                    json={"prompt": prompt, "width": W, "height": H},
-                    timeout=180,
-                )
+                if model.endswith("flux-2-klein-4b"):
+                    # FLUX.2 Klein REST API strictly requires multipart/form-data.
+                    response = requests.post(
+                        url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        files={
+                            "prompt": (None, prompt),
+                            "width": (None, str(W)),
+                            "height": (None, str(H)),
+                        },
+                        timeout=180,
+                    )
+                else:
+                    # FLUX.1 Schnell accepts prompt (and steps) only; dimensions
+                    # are resized locally after generation.
+                    response = requests.post(
+                        url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json={"prompt": prompt, "steps": 4},
+                        timeout=180,
+                    )
                 print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
                 if response.status_code == 200:
                     try:
@@ -102,7 +117,8 @@ def cloudflare_story_scene(scene_prompt):
                         errors.append(f"{model} returned an unreadable image: {decode_error}")
                 else:
                     errors.append(f"{model} HTTP {response.status_code}: {response.text[:300]}")
-                    if response.status_code not in (429, 500, 502, 503, 504):
+                    # A schema/permission/invalid-model error will not heal by retrying.
+                    if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
                         break
             except Exception as exc:
                 errors.append(f"{model}: {exc}")
