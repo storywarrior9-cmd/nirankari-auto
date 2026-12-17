@@ -4,6 +4,7 @@ import os
 import pathlib
 import re
 import subprocess
+import time
 from datetime import date, timedelta
 
 import requests
@@ -55,14 +56,25 @@ def channel_search_terms(token):
         "sort": "-views",
         "maxResults": "50",
     }
-    response = requests.get(
-        ANALYTICS_URL,
-        params=params,
-        headers={"Authorization": "Bearer " + token},
-        timeout=30,
-    )
-    response.raise_for_status()
-    report = response.json()
+    last_error = None
+    for attempt in range(3):
+        try:
+            response = requests.get(
+                ANALYTICS_URL,
+                params=params,
+                headers={"Authorization": "Bearer " + token},
+                timeout=45,
+            )
+            response.raise_for_status()
+            report = response.json()
+            break
+        except Exception as exc:
+            last_error = exc
+            print(f"Analytics request attempt {attempt + 1}/3 failed: {exc}")
+            if attempt < 2:
+                time.sleep(8 * (attempt + 1))
+    else:
+        raise RuntimeError(f"YouTube Search Analytics unavailable after 3 attempts: {last_error}")
     columns = [column.get("name", "") for column in report.get("columnHeaders", [])]
     terms = []
     for row in report.get("rows", []):
@@ -84,10 +96,12 @@ def clean_song_name(path):
 def build_metadata(path, terms):
     song_name = clean_song_name(path)
     # Use the best-performing relevant phrase only when it adds useful context.
-    best_phrase = terms[0][0] if terms else ""
-    title_prefix = song_name
-    if best_phrase and best_phrase.casefold() not in song_name.casefold():
-        title_prefix += " | " + best_phrase
+    if not terms:
+        raise RuntimeError("No relevant YouTube Search Analytics phrases returned; refusing generic SEO upload.")
+    best_phrase = terms[0][0]
+    title_prefix = best_phrase
+    if song_name and song_name.casefold() not in best_phrase.casefold():
+        title_prefix += " | " + song_name
     suffix = " | धन निरंकार जी"
     title = title_prefix[:100 - len(suffix)].rstrip(" |") + suffix
 
@@ -178,13 +192,15 @@ if not videos:
 
 selected = videos[0]
 token = access_token()
-try:
-    search_terms, start_date, end_date = channel_search_terms(token)
-    print(f"Loaded {len(search_terms)} relevant channel search terms ({start_date} to {end_date}).")
-except Exception as exc:
-    # SEO analytics must never prevent the scheduled Short from publishing.
-    print("WARNING: Could not load YouTube Search analytics; using safe default SEO:", exc)
-    search_terms = []
+search_terms, start_date, end_date = channel_search_terms(token)
+if not search_terms:
+    raise SystemExit(
+        f"No relevant YouTube Search Analytics terms found for {start_date} to {end_date}. "
+        "Short remains queued; refusing to publish with generic SEO."
+    )
+print(f"Loaded {len(search_terms)} relevant channel search terms ({start_date} to {end_date}).")
+for phrase, views in search_terms[:15]:
+    print(f"ANALYTICS SEARCH TERM: {phrase} | views={views}")
 
 video_id = upload(selected, token, search_terms)
 selected.unlink()
