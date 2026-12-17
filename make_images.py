@@ -78,9 +78,10 @@ def cloudflare_story_scene(scene_prompt):
         "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
         "Scene: " + scene_prompt
     )
+    # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
     models = (
-        "@cf/black-forest-labs/flux-2-klein-4b",
         "@cf/black-forest-labs/flux-1-schnell",
+        "@cf/black-forest-labs/flux-2-klein-4b",
     )
     errors = []
     for model in models:
@@ -101,8 +102,7 @@ def cloudflare_story_scene(scene_prompt):
                         timeout=180,
                     )
                 else:
-                    # FLUX.1 Schnell accepts prompt (and steps) only; dimensions
-                    # are resized locally after generation.
+                    # FLUX.1 Schnell is the budget-first default; resize locally.
                     response = requests.post(
                         url,
                         headers={"Authorization": "Bearer " + CF_TOKEN},
@@ -116,7 +116,12 @@ def cloudflare_story_scene(scene_prompt):
                     except Exception as decode_error:
                         errors.append(f"{model} returned an unreadable image: {decode_error}")
                 else:
-                    errors.append(f"{model} HTTP {response.status_code}: {response.text[:300]}")
+                    error_body = response.text[:500]
+                    errors.append(f"{model} HTTP {response.status_code}: {error_body}")
+                    # Quota exhaustion is account-wide; retries and other models
+                    # cannot restore the daily allocation. Stop immediately.
+                    if "used up your daily free allocation" in error_body.lower() or "neurons" in error_body.lower() and "daily" in error_body.lower():
+                        raise RuntimeError("Cloudflare daily 10,000-Neuron allocation is exhausted. Preserve the work and retry after 00:00 UTC (05:30 IST).")
                     # A schema/permission/invalid-model error will not heal by retrying.
                     if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
                         break
