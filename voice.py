@@ -23,7 +23,6 @@ txt = re.sub(r"<[^>]+>", "", txt)
 txt = re.sub(r"[A-Za-z]+", "", txt)
 txt = txt.replace("निरंकारी", "निरंकार")
 txt = re.sub(r"\s+", " ", txt).strip()
-txt = txt.replace("धन निरंकार जी", "धन निरंकार जी।")
 txt = txt.replace("।।", "।").replace("..", "।")
 
 if len(txt) < 100:
@@ -62,7 +61,7 @@ async def save_chunk(text, destination, index):
     for attempt in range(5):
         try:
             communicate = edge_tts.Communicate(
-                text, VOICE, rate="-5%", pitch="+0Hz", volume="+0%"
+                text, VOICE, rate="-8%", pitch="-2Hz", volume="+0%"
             )
             await communicate.save(str(destination))
             if destination.exists() and destination.stat().st_size > 1000:
@@ -91,9 +90,11 @@ async def main():
     concat_file = WORK / "concat.txt"
     lines = [f"file 'part_{i:03d}.mp3'" for i in range(1, len(chunks) + 1)]
     concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Re-encode concatenated chunks to smooth MP3 frame boundaries.
     subprocess.run([
         "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-        "-i", str(concat_file), "-c", "copy", str(OUTPUT)
+        "-i", str(concat_file), "-c:a", "libmp3lame", "-q:a", "2",
+        "-ar", "24000", str(OUTPUT)
     ], check=True)
     if not OUTPUT.exists() or OUTPUT.stat().st_size < 10000:
         raise SystemExit("Final voice.mp3 is missing or too small.")
