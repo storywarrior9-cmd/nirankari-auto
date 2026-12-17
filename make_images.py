@@ -127,10 +127,17 @@ def cloudflare_reference_scene(reference_path, nature_prompt):
 
 if VTYPE == "long":
     import re
+    import math
+    import subprocess
     script = open("script.txt", encoding="utf-8").read().strip()
+    audio_duration = float(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"
+    ], text=True).strip())
+    scene_count = math.ceil(audio_duration / 8.0)
     scene_prompt = (
         "You are a cinematic storyboard writer. Create a sequence of numbered visual prompts "
-        "for a devotional Hindi Sakhi video. Return EXACTLY 30 prompts, numbered 1 through 30, "
+        "for a devotional Hindi Sakhi video. Return EXACTLY " + str(scene_count) + " prompts, numbered 1 through " + str(scene_count) + ", "
         "one prompt per line. Each prompt describes one distinct 8-second shot. The shots must "
         "follow the story chronologically, matching its events, locations, emotions and characters. "
         "Avoid repeating the same composition. Use varied cinematic shot types: wide, medium, close-up, "
@@ -153,9 +160,9 @@ if VTYPE == "long":
         match = re.match(r"^\s*(\d{1,2})[.)\s:-]+(.+)$", line.strip())
         if match:
             prompts.append((int(match.group(1)), match.group(2).strip()))
-    prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= 30]
-    if len(prompts) != 30 or any(not prompt for prompt in prompts):
-        raise SystemExit("Gemini did not return exactly 30 usable storyboard prompts.")
+    prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= scene_count]
+    if len(prompts) != scene_count or any(not prompt for prompt in prompts):
+        raise SystemExit("Gemini did not return exactly " + str(scene_count) + " usable storyboard prompts.")
     for index, prompt in enumerate(prompts, start=1):
         reference = mata_files[0]
         print("LONG STORY SCENE", index, prompt[:180])
@@ -166,7 +173,7 @@ if VTYPE == "long":
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
     shutil.copy("shot1.jpg", "thumbnail.jpg")
-    print("All 30 story-specific Long visuals generated at approximately eight-second intervals.")
+    print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
 else:
     random.shuffle(NATURE)
     for index, nature in enumerate(NATURE, start=1):
