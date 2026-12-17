@@ -65,7 +65,7 @@ def gemini_call(prompt):
     if VTYPE == "long" and CF_ACCOUNT and CF_TOKEN:
         cloudflare_models = [
             "@cf/google/gemma-4-26b-a4b-it",
-            "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            "@cf/qwen/qwen3.8-27b",
         ]
         for cf_model in cloudflare_models:
             print("Trying Cloudflare text model:", cf_model)
