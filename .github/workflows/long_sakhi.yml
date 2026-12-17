@@ -1,0 +1,73 @@
+name: Long Sakhi Automation
+
+on:
+  schedule:
+    - cron: '30 12 * * 1,3,5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: long-sakhi-publisher
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload-long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      VIDEO_TYPE: long
+      GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
+      YOUTUBE_CLIENT_ID: \${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: \${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: \${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+    steps:
+      - name: Checkout testing branch
+        uses: actions/checkout@v4
+        with:
+          ref: testing-fix
+          fetch-depth: 1
+
+      - name: Install system and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install requests Pillow edge-tts
+
+      - name: Generate and validate Sakhi script
+        run: python main.py
+
+      - name: Generate eight story-specific consistent scenes
+        run: |
+          test -f mata1.png || ls -l mata*.png Satguru*.png
+          python make_images.py
+          test "$(ls shot[1-8].jpg 2>/dev/null | wc -l)" -eq 8
+
+      - name: Generate Hindi male narration
+        run: |
+          python voice.py
+          test -s voice.mp3
+
+      - name: Render 16:9 Long video and enforce minimum duration
+        run: python render_long.py
+
+      - name: Upload Long video with SEO and AI disclosure
+        run: python upload.py
+
+      - name: Upload production artifacts for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: long-sakhi-review
+          path: |
+            title.txt
+            script.txt
+            shot*.jpg
+            thumbnail.jpg
+            voice.mp3
+            final.mp4
+            video_id.txt
+          if-no-files-found: ignore
+          retention-days: 30
