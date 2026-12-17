@@ -67,9 +67,9 @@ def cloudflare_background(nature_prompt):
     return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
 
 def cloudflare_story_scene(scene_prompt):
-    """Generate a complete story-specific image with Cloudflare FLUX; no Gemini image API."""
+    """Generate a story-specific image using a Cloudflare FLUX model cascade."""
     if not CF_ACCOUNT or not CF_TOKEN:
-        raise RuntimeError("Cloudflare AI secrets are missing. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to GitHub Actions secrets.")
+        raise RuntimeError("Cloudflare AI secrets are missing. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.")
     prompt = (
         "Photorealistic cinematic Indian devotional story scene, widescreen 16:9 composition. "
         "Create a complete realistic scene with natural human anatomy, believable Indian faces, "
@@ -78,29 +78,38 @@ def cloudflare_story_scene(scene_prompt):
         "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
         "Scene: " + scene_prompt
     )
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
-        "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    models = (
+        "@cf/black-forest-labs/flux-2-klein-4b",
+        "@cf/black-forest-labs/flux-1-schnell",
     )
-    last_error = None
-    for attempt in range(4):
-        try:
-            response = requests.post(
-                url,
-                headers={"Authorization": "Bearer " + CF_TOKEN},
-                json={"prompt": prompt, "width": W, "height": H},
-                timeout=120,
-            )
-            print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
-            response.raise_for_status()
-            return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
-        except Exception as exc:
-            last_error = exc
-            print("CLOUDFLARE STORY IMAGE FAILED:", str(exc)[:500])
+    errors = []
+    for model in models:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
+        print("Cloudflare image model:", model)
+        for attempt in range(4):
+            try:
+                response = requests.post(
+                    url,
+                    headers={"Authorization": "Bearer " + CF_TOKEN},
+                    json={"prompt": prompt, "width": W, "height": H},
+                    timeout=180,
+                )
+                print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
+                if response.status_code == 200:
+                    try:
+                        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+                    except Exception as decode_error:
+                        errors.append(f"{model} returned an unreadable image: {decode_error}")
+                else:
+                    errors.append(f"{model} HTTP {response.status_code}: {response.text[:300]}")
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        break
+            except Exception as exc:
+                errors.append(f"{model}: {exc}")
             if attempt < 3:
                 import time
-                time.sleep(15 * (attempt + 1))
-    raise RuntimeError("Cloudflare FLUX could not generate story scene: " + str(last_error))
+                time.sleep(min(20 * (attempt + 1), 60))
+    raise RuntimeError("All Cloudflare image models failed: " + " | ".join(errors[-4:]))
 
 def gemini_image(reference_path, scene_prompt):
     if not API:
@@ -286,7 +295,7 @@ if VTYPE == "long":
             prompts.append((int(match.group(1)), match.group(2).strip()))
     prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= scene_count]
     if len(prompts) != scene_count or any(not prompt for prompt in prompts):
-        raise SystemExit("Gemini did not return exactly " + str(scene_count) + " usable storyboard prompts.")
+        raise SystemExit("AI storyboard did not return exactly " + str(scene_count) + " usable storyboard prompts.")
     for index, prompt in enumerate(prompts, start=1):
         print("LONG STORY SCENE", index, prompt[:180])
         try:
