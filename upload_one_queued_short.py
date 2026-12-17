@@ -152,6 +152,8 @@ def upload(path, token, terms):
         "status": {
             "privacyStatus": "public",
             "selfDeclaredMadeForKids": False,
+            # AI-generated devotional audio and visuals; disclose in YouTube Studio.
+            "containsSyntheticMedia": True,
         },
     }
     init = requests.post(
