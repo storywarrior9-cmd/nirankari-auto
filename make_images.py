@@ -66,6 +66,42 @@ def cloudflare_background(nature_prompt):
     response.raise_for_status()
     return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
 
+def cloudflare_story_scene(scene_prompt):
+    """Generate a complete story-specific image with Cloudflare FLUX; no Gemini image API."""
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to GitHub Actions secrets.")
+    prompt = (
+        "Photorealistic cinematic Indian devotional story scene, widescreen 16:9 composition. "
+        "Create a complete realistic scene with natural human anatomy, believable Indian faces, "
+        "natural gestures, cinematic lighting and detailed real-world surroundings. "
+        "Keep recurring characters visually consistent by following the supplied character descriptions. "
+        "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
+        "Scene: " + scene_prompt
+    )
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+        "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    )
+    last_error = None
+    for attempt in range(4):
+        try:
+            response = requests.post(
+                url,
+                headers={"Authorization": "Bearer " + CF_TOKEN},
+                json={"prompt": prompt, "width": W, "height": H},
+                timeout=120,
+            )
+            print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
+            response.raise_for_status()
+            return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+        except Exception as exc:
+            last_error = exc
+            print("CLOUDFLARE STORY IMAGE FAILED:", str(exc)[:500])
+            if attempt < 3:
+                import time
+                time.sleep(15 * (attempt + 1))
+    raise RuntimeError("Cloudflare FLUX could not generate story scene: " + str(last_error))
+
 def gemini_image(reference_path, scene_prompt):
     if not API:
         return None
@@ -199,11 +235,11 @@ if VTYPE == "long":
     if len(prompts) != scene_count or any(not prompt for prompt in prompts):
         raise SystemExit("Gemini did not return exactly " + str(scene_count) + " usable storyboard prompts.")
     for index, prompt in enumerate(prompts, start=1):
-        reference = mata_files[0]
         print("LONG STORY SCENE", index, prompt[:180])
-        image = gemini_image(reference, prompt)
-        if image is None:
-            raise SystemExit("Story-specific Gemini image failed for scene " + str(index) + ". Check image API quota/rate limits; no unrelated fallback image will be substituted.")
+        try:
+            image = cloudflare_story_scene(prompt)
+        except Exception as exc:
+            raise SystemExit("Cloudflare story image failed for scene " + str(index) + ": " + str(exc))
         output = "shot" + str(index) + ".jpg"
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
