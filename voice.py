@@ -17,12 +17,12 @@ if not SOURCE.exists():
     raise SystemExit("script.txt is missing.")
 
 txt = SOURCE.read_text(encoding="utf-8").strip()
-txt = txt.replace("\\n", " ")
-txt = re.sub(r"https?://\\S+|www\\.\\S+", "", txt)
+txt = txt.replace("\n", " ")
+txt = re.sub(r"https?://\S+|www\.\S+", "", txt)
 txt = re.sub(r"<[^>]+>", "", txt)
 txt = re.sub(r"[A-Za-z]+", "", txt)
 txt = txt.replace("निरंकारी", "निरंकार")
-txt = re.sub(r"\\s+", " ", txt).strip()
+txt = re.sub(r"\s+", " ", txt).strip()
 txt = txt.replace("धन निरंकार जी", "धन निरंकार जी।")
 txt = txt.replace("।।", "।").replace("..", "।")
 
@@ -31,7 +31,7 @@ if len(txt) < 100:
 
 def split_text(text, limit=550):
     # Split on Hindi sentence boundaries, then pack short sentences together.
-    sentences = re.split(r"(?<=[।!?])\\s*", text)
+    sentences = re.split(r"(?<=[।!?])\s*", text)
     chunks, current = [], ""
     for sentence in sentences:
         sentence = sentence.strip()
@@ -90,7 +90,7 @@ async def main():
 
     concat_file = WORK / "concat.txt"
     lines = [f"file 'part_{i:03d}.mp3'" for i in range(1, len(chunks) + 1)]
-    concat_file.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     subprocess.run([
         "ffmpeg", "-y", "-f", "concat", "-safe", "0",
         "-i", str(concat_file), "-c", "copy", str(OUTPUT)
