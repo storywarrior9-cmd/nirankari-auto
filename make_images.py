@@ -237,7 +237,7 @@ if VTYPE == "long":
         print("Gemini storyboard unavailable; trying Cloudflare Workers AI text models.")
         for cf_model in (
             "@cf/google/gemma-4-26b-a4b-it",
-            "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            "@cf/qwen/qwen3.8-27b",
         ):
             cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
             for attempt in range(3):
