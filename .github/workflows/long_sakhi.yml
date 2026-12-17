@@ -39,16 +39,19 @@ jobs:
       - name: Generate and validate Sakhi script
         run: python main.py
 
-      - name: Generate eight story-specific consistent scenes
-        run: |
-          test -f mata1.png || ls -l mata*.png Satguru*.png
-          python make_images.py
-          test "$(ls shot[1-8].jpg 2>/dev/null | wc -l)" -eq 8
-
       - name: Generate Hindi male narration
         run: |
           python voice.py
           test -s voice.mp3
+
+      - name: Generate story-specific scenes, changing every eight seconds
+        run: |
+          test -f mata1.png || ls -l mata*.png Satguru*.png
+          python make_images.py
+          DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 voice.mp3)
+          EXPECTED=$(python -c "import math,sys; print(math.ceil(float(sys.argv[1])/8))" "$DURATION")
+          ACTUAL=$(ls shot*.jpg | wc -l)
+          test "$ACTUAL" -eq "$EXPECTED"
 
       - name: Render 16:9 Long video and enforce minimum duration
         run: python render_long.py
