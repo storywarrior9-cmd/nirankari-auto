@@ -83,11 +83,32 @@ def channel_search_terms(token):
         views = int(item.get("views", 0) or 0)
         if phrase and any(key.casefold() in phrase.casefold() for key in RELEVANT_TERMS):
             terms.append((phrase, views))
+    # Add live YouTube search autocomplete suggestions for relevant channel phrases.
+    suggestions = []
+    for seed in ("निरंकारी भजन", "धन निरंकार जी", "Nirankari Bhajan"):
+        try:
+            response = requests.get(
+                "https://suggestqueries.google.com/complete/search",
+                params={"client": "firefox", "ds": "yt", "q": seed},
+                timeout=20,
+            )
+            response.raise_for_status()
+            suggestions.extend(str(x).strip() for x in response.json()[1] if str(x).strip())
+        except Exception as exc:
+            print("YouTube autocomplete unavailable for", seed, exc)
+    existing = {phrase.casefold() for phrase, _ in terms}
+    for phrase in suggestions:
+        if phrase.casefold() not in existing and any(
+            key.casefold() in phrase.casefold() for key in RELEVANT_TERMS
+        ):
+            terms.append((phrase, 0))
+            existing.add(phrase.casefold())
     return terms, start_date, end_date
 
 
 def clean_song_name(path):
     name = re.sub(r"_short_?\d+$", "", path.stem, flags=re.IGNORECASE)
+    name = re.sub(r"_[0-9a-f]{8}$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"[_-]+", " ", name)
     name = re.sub(r"\s+", " ", name).strip()
     return name or "निरंकारी भजन"
