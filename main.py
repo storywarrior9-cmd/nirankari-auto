@@ -56,15 +56,18 @@ TUM SIRF SHUDDH HINDI DEVNAGARI ME LIKHOGE.
 
 if VTYPE == "long":
     PROMPT = BASE_RULE + """
-    Ek Nirankari Sakhi ki script banao, jo bolne ke liye ho.
-    - Title: 1 line, chhota, viral, Devanagari me. Jaise: धन निरंकार जी | इस साखी को सुनकर मन शांत हो जाएगा
-    - Script: 1200 se 1500 shabd, 3 bhag me: shuruaat me hook, beech me sakhi, ant me sandesh.
-    - Bhasha bahut saral, prem bhari, slow bolne layak.
+    Ek original Nirankari Sakhi likho, kam se kam 1000-1200 Hindi shabd.
+    - Script ki pehli line bilkul yehi honi chahiye: साध संगत जी, प्यार से कहना धन निरंकार जी।
+    - Is pehli line se pehle title ya koi aur text script me nahi aana chahiye.
+    - 3 bhaag: dilchasp lekin maryadit shuruaat, kahani ke natural scene aur samvaad, ant me saral jeevan-sandesh.
+    - Bhasha saral, prem bhari, dheemi narration ke liye natural.
+    - Koi jhootha itihaas, kisi vyakti ka banaya hua quote, ya Mission ka official daava mat karna.
     - Ant me likhna: धन निरंकार जी
-    Format aise dena:
-    TITLE: [title yahan]
+    - Title kahani ke asli vishay par ho; clickbait ya jhootha wada nahi.
+    Format:
+    TITLE: ...
     SCRIPT:
-    [script yahan]
+    ...
     """
 else:
     PROMPT = BASE_RULE + """
@@ -85,7 +88,7 @@ print("GEMINI RAW:", out[:500])
 
 if not out:
     if VTYPE == "long":
-        out = "TITLE: धन निरंकार जी | सच्ची साखी सुनकर मन शांत हो जाएगा\nSCRIPT:\nसाध संगत जी, धन निरंकार जी। आज की साखी बहुत प्यारी है। एक भक्त ने प्रेम से सतगुरु को याद किया, तो उसका जीवन बदल गया। प्रेम ही सबसे बड़ी भक्ति है। धन निरंकार जी।"
+        raise SystemExit("Gemini did not generate the Long Sakhi. Refusing to publish a short fallback.")
     else:
         out = "TITLE: धन निरंकार जी | मन को शांति देने वाला गीत\nSCRIPT:\nधन निरंकार जी, धन निरंकार जी,\nमन में बस जाए तेरा नाम।\nप्रेम से जो तुझे पुकारे,\nमिल जाए उसको सुख धाम।\nधन निरंकार जी।"
 
@@ -100,6 +103,14 @@ if m2:
 
 title = saaf_karo(title)
 script = saaf_karo(script)
+if VTYPE == "long":
+    opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
+    script = re.sub(r"^साध\\s+संगत\\s+जी[,.।\\s]*", "", script)
+    script = opening + "\\n\\n" + script
+    word_count = len(script.split())
+    if word_count < 850:
+        raise SystemExit(f"Long Sakhi too short ({word_count} words); refusing to render.")
+    print("LONG SCRIPT WORD COUNT:", word_count)
 
 print("FINAL TITLE:", title)
 print("FINAL SCRIPT:", script[:300])
