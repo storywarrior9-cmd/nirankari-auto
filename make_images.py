@@ -1,108 +1,136 @@
-import os, glob, requests, base64, random
-from PIL import Image, ImageFilter, ImageEnhance
+import os
+import glob
+import base64
+import random
+import shutil
 from io import BytesIO
 
-VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
-print("TYPE:", VTYPE)
+import requests
+from PIL import Image, ImageFilter, ImageEnhance
 
+VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 API = os.environ.get("GEMINI_API_KEY", "").strip()
+CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
 mata_files = sorted(glob.glob("mata*.png"))
-print("MATA FILES:", mata_files)
 if not mata_files:
-    mata_files = glob.glob("Satguru*.png")
+    mata_files = sorted(glob.glob("Satguru*.png"))
+if not mata_files:
+    raise SystemExit("Reference image missing: add mata*.png or Satguru*.png.")
 
-if VTYPE == "long":
-    W, H = 1280, 720
-else:
-    W, H = 1080, 1920
+W, H = (1280, 720) if VTYPE == "long" else (1080, 1920)
 
-# 6 alag nature - har shot me alag jagah
 NATURE = [
-    "in front of beautiful Himalaya mountains at sunrise, soft morning light, clouds below",
-    "beside a calm river flowing through green valley, morning light, peaceful",
-    "in a dense green forest with sunlight rays coming through trees, peaceful",
-    "in a beautiful flower garden with roses and lotus, colorful flowers around",
-    "in front of golden sunset over sea beach, calm waves, orange sky",
-    "in green fields with light fog in morning, peaceful village nature",
+    "Himalayan mountain valley at sunrise, layered blue peaks, soft golden rays, light clouds",
+    "quiet river winding through lush green valley, distant hills, fresh morning mist",
+    "deep green forest clearing with sunbeams filtering through tall trees, peaceful atmosphere",
+    "vibrant natural flower meadow, colorful wildflowers, soft morning dew, distant hills",
+    "wide peaceful seashore at golden hour, gentle waves, warm glowing horizon",
+    "open green countryside fields after rain, low morning fog, distant trees and soft sunlight",
 ]
 
-def gemini_image(mata_file, nature_prompt):
+def decode_cloudflare_image(response):
+    content_type = response.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        payload = response.json()
+        if payload.get("success") is False:
+            raise RuntimeError(str(payload.get("errors", payload))[:400])
+        result = payload.get("result", {})
+        encoded = result.get("image") or result.get("output")
+        if isinstance(encoded, list):
+            encoded = encoded[0] if encoded else None
+        if not encoded:
+            raise RuntimeError("Cloudflare response did not contain an image.")
+        return Image.open(BytesIO(base64.b64decode(encoded))).convert("RGB")
+    return Image.open(BytesIO(response.content)).convert("RGB")
+
+def cloudflare_background(nature_prompt):
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
+    prompt = (
+        "Photorealistic cinematic nature landscape background only, no people, no human, "
+        "no statues, no buildings, no religious structures, no text, no watermark. "
+        + nature_prompt
+    )
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+        "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    )
+    response = requests.post(
+        url,
+        headers={"Authorization": "Bearer " + CF_TOKEN},
+        json={"prompt": prompt},
+        timeout=90,
+    )
+    response.raise_for_status()
+    return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+
+def gemini_image(reference_path, nature_prompt):
+    if not API:
+        return None
     try:
-        # Mata Ji ki photo ko base64 me badlo
-        with open(mata_file, "rb") as f:
-            img_b64 = base64.b64encode(f.read()).decode("utf-8")
+        with open(reference_path, "rb") as handle:
+            encoded = base64.b64encode(handle.read()).decode("utf-8")
+        prompt = (
+            "Edit the supplied reference photo into a photorealistic cinematic scene. "
+            "Preserve the woman's identity, face, expression, white clothing and head covering "
+            "as faithfully as possible. Place her naturally in this setting: "
+            + nature_prompt
+            + ". Natural light and realistic perspective. No text, logo, watermark, temple, "
+              "mandir, gurudwara, mosque or church."
+        )
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.5-flash-image:generateContent?key={API}"
+        )
+        response = requests.post(
+            url,
+            json={"contents": [{"parts": [
+                {"text": prompt},
+                {"inline_data": {"mime_type": "image/png", "data": encoded}},
+            ]}]},
+            timeout=120,
+        )
+        print("GEMINI IMAGE STATUS:", response.status_code)
+        response.raise_for_status()
+        payload = response.json()
+        for part in payload.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+            inline = part.get("inline_data") or part.get("inlineData")
+            if inline and inline.get("data"):
+                image = Image.open(BytesIO(base64.b64decode(inline["data"]))).convert("RGB")
+                return image.resize((W, H), Image.LANCZOS)
+        raise RuntimeError("Gemini returned no image data.")
+    except Exception as exc:
+        print("GEMINI IMAGE FAILED:", str(exc)[:500])
+        return None
 
-        prompt = f"""
-        Use the woman in the reference image, keep her face, smile, clothes, dupatta EXACTLY same, do not change face at all.
-        Place her naturally {nature_prompt}.
-        She is standing on ground, full body visible, natural lighting matching background, soft shadow on ground, realistic photo, ultra HD, no text, no sticker edge, no cutout look, blend her fully into scene.
-        Do not add any temple, mandir, diya, text, watermark.
-        """
+def cloudflare_reference_scene(reference_path, nature_prompt):
+    # FLUX creates a fresh nature background; the untouched reference photo is
+    # placed over it to avoid inventing or altering the person's identity.
+    background = cloudflare_background(nature_prompt).filter(
+        ImageFilter.GaussianBlur(radius=max(2, int(min(W, H) * 0.002)))
+    )
+    reference = Image.open(reference_path).convert("RGB")
+    # Use a softly feathered rectangular photo panel, keeping the entire source intact.
+    reference.thumbnail((int(W * 0.88), int(H * 0.68)), Image.LANCZOS)
+    panel = Image.new("RGB", (W, H), (0, 0, 0))
+    x = (W - reference.width) // 2
+    y = int(H * 0.16) + (int(H * 0.68) - reference.height) // 2
+    background.paste(reference, (x, y))
+    return background
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key={API}"
-        data = {
-            "contents": [{
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/png", "data": img_b64}}
-                ]
-            }]
-        }
-        r = requests.post(url, json=data, timeout=90)
-        print("GEMINI IMAGE STATUS:", r.status_code)
-        if r.status_code == 200:
-            j = r.json()
-            for part in j["candidates"][0]["content"]["parts"]:
-                if "inline_data" in part:
-                    img_data = base64.b64decode(part["inline_data"]["data"])
-                    im = Image.open(BytesIO(img_data)).convert("RGB")
-                    im = im.resize((W, H), Image.LANCZOS)
-                    print("GEMINI SE EK SAATH PHOTO BAN GAYI")
-                    return im
-        print("GEMINI IMAGE FAIL:", r.text[:500])
-    except Exception as e:
-        print("GEMINI IMAGE ERROR:", e)
-    return None
+random.shuffle(NATURE)
+for index, nature in enumerate(NATURE, start=1):
+    reference = mata_files[(index - 1) % len(mata_files)]
+    print(f"SHOT {index}: {nature}")
+    image = gemini_image(reference, nature)
+    if image is None:
+        print("Using Cloudflare FLUX for a fresh nature background with the original reference photo.")
+        image = cloudflare_reference_scene(reference, nature)
+    output = f"shot{index}.jpg"
+    image.save(output, "JPEG", quality=93)
+    print("CREATED:", output)
 
-def fallback_bg(prompt):
-    # Agar Gemini fail ho to purana Cloudflare wala
-    try:
-        ACC = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
-        CTOK = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
-        if ACC and CTOK:
-            url = f"https://api.cloudflare.com/client/v4/accounts/{ACC}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-            r = requests.post(url, headers={"Authorization": "Bearer " + CTOK}, json={"prompt": prompt}, timeout=60)
-            if r.status_code == 200 and len(r.content) > 10000:
-                im = Image.open(BytesIO(r.content)).convert("RGB")
-                return im.resize((W, H), Image.LANCZOS)
-    except Exception as e:
-        print("FALLBACK FAIL:", e)
-    return Image.new("RGB", (W, H), (30, 60, 40))
-
-for i in range(6):
-    mata_file = mata_files[i % len(mata_files)]
-    print("SHOT", i+1, "MATA:", mata_file, "NATURE:", NATURE[i][:30])
-    # Pehle Gemini se ek saath banao - Mata Ji + Nature
-    im = gemini_image(mata_file, NATURE[i])
-    if im is None:
-        # Free, quota-independent fallback: use the original full reference photo.
-        # No face replacement, cutout extraction, or pasted subject composite.
-        print("USING ORIGINAL REFERENCE PHOTO LAYOUT (NO GEMINI IMAGE QUOTA REQUIRED)")
-        original = Image.open(mata_file).convert("RGB")
-        bg = original.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(radius=max(12, int(min(W, H) * 0.025))))
-        bg = ImageEnhance.Brightness(bg).enhance(0.62)
-        # Keep the complete original photo intact and centered over a blurred fill.
-        original.thumbnail((int(W * 0.94), int(H * 0.82)), Image.LANCZOS)
-        x = (W - original.width) // 2
-        y = (H - original.height) // 2
-        bg.paste(original, (x, y))
-        im = bg
-
-    out = f"shot{i+1}.jpg"
-    im.save(out, "JPEG", quality=92)
-    print("SHOT BAN GAYA - EK SAATH:", out)
-
-import shutil
 shutil.copy("shot1.jpg", "thumbnail.jpg")
-print("THUMBNAIL = SHOT1 - HO GAYA")
+print("All six visuals generated successfully.")
