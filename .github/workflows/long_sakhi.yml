@@ -18,10 +18,10 @@ jobs:
     timeout-minutes: 180
     env:
       VIDEO_TYPE: long
-      GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
-      YOUTUBE_CLIENT_ID: \${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
-      YOUTUBE_CLIENT_SECRET: \${{ secrets.YOUTUBE_CLIENT_SECRET }}
-      YOUTUBE_REFRESH_TOKEN: \${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
     steps:
       - name: Checkout testing branch
         uses: actions/checkout@v4
@@ -55,6 +55,9 @@ jobs:
 
       - name: Upload Long video with SEO and AI disclosure
         run: python upload.py
+
+      - name: Set generated thumbnail
+        run: python set_thumbnail.py
 
       - name: Upload production artifacts for review
         if: always()
