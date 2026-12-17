@@ -30,18 +30,35 @@ def saaf_karo(text):
     return text.strip()
 
 def gemini_call(prompt):
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + API
+    if not API:
+        print("GEMINI_API_KEY missing.")
+        return ""
     data = {"contents": [{"parts": [{"text": prompt}]}]}
-    for i in range(3):
-        try:
-            r = requests.post(url, json=data, timeout=60)
-            print("GEMINI STATUS:", r.status_code)
-            if r.status_code == 200:
-                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            else:
-                print(r.text[:500])
-        except Exception as e:
-            print("GEMINI FAIL:", e)
+    # Use current supported models; retry temporary capacity errors with backoff.
+    models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
+        for attempt in range(4):
+            try:
+                r = requests.post(url, json=data, timeout=120)
+                print("GEMINI MODEL:", model, "STATUS:", r.status_code)
+                if r.status_code == 200:
+                    parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    generated = "\\n".join(p.get("text", "") for p in parts if p.get("text"))
+                    if generated.strip():
+                        return generated
+                    print("Gemini returned no text; trying next attempt/model.")
+                else:
+                    print(r.text[:500])
+                    if r.status_code not in (429, 500, 502, 503, 504):
+                        break
+            except Exception as e:
+                print("GEMINI FAIL:", model, e)
+            if attempt < 3:
+                wait = min(10 * (2 ** attempt), 60)
+                print("Retrying after", wait, "seconds...")
+                import time
+                time.sleep(wait)
     return ""
 
 BASE_RULE = """
