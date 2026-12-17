@@ -200,7 +200,7 @@ if VTYPE == "long":
     )
     scene_text = ""
     storyboard_data = {"contents": [{"parts": [{"text": scene_prompt}]}]}
-    for model in ("gemini-3.5-flash-lite", "gemini-3.8-flash"):
+    for model in ("gemini-3.1-flash-lite",):
         model_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
         for attempt in range(4):
             try:
@@ -224,9 +224,62 @@ if VTYPE == "long":
                 time.sleep(wait)
         if scene_text.strip():
             break
+    if not scene_text.strip() and CF_ACCOUNT and CF_TOKEN:
+        print("Gemini storyboard unavailable; trying Cloudflare Workers AI text models.")
+        for cf_model in (
+            "@cf/google/gemma-4-26b-a4b-it",
+            "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        ):
+            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
+            for attempt in range(3):
+                try:
+                    cf_response = requests.post(
+                        cf_url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json={
+                            "messages": [
+                                {"role": "system", "content": "You are a cinematic storyboard writer. Return only the exact numbered scene prompts requested."},
+                                {"role": "user", "content": scene_prompt},
+                            ],
+                            "max_tokens": 6000,
+                            "temperature": 0.5,
+                        },
+                        timeout=180,
+                    )
+                    print("CLOUDFLARE STORYBOARD MODEL:", cf_model, "STATUS:", cf_response.status_code)
+                    if cf_response.status_code == 200:
+                        scene_text = cf_response.json().get("result", {}).get("response", "")
+                        if scene_text.strip():
+                            break
+                    else:
+                        print(cf_response.text[:500])
+                        if cf_response.status_code not in (429, 500, 502, 503, 504):
+                            break
+                except Exception as exc:
+                    print("CLOUDFLARE STORYBOARD ERROR:", cf_model, exc)
+                if attempt < 2:
+                    import time
+                    time.sleep(15 * (attempt + 1))
+            if scene_text.strip():
+                break
+
     if not scene_text.strip():
-        raise SystemExit("Gemini storyboard generation unavailable after retries and model fallback.")
-    prompts = []
+        # Deterministic last-resort storyboard: split the actual narration into
+        # chronological excerpts so video production can continue without an LLM.
+        print("Both text providers unavailable; building a basic chronological storyboard from the Sakhi script.")
+        sentences = [part.strip() for part in re.split(r"(?<=[।!?])\\s*", script) if part.strip()]
+        if not sentences:
+            raise SystemExit("No narration text available to construct storyboard.")
+        prompts = []
+        for idx in range(scene_count):
+            start = int(idx * len(sentences) / scene_count)
+            end = max(start + 1, int((idx + 1) * len(sentences) / scene_count))
+            excerpt = " ".join(sentences[start:end])[:500]
+            prompts.append((idx + 1, "Photorealistic Indian story scene illustrating this exact narration moment: " + excerpt))
+    else:
+        prompts = []
+    if scene_text.strip():
+        prompts = []
     for line in scene_text.splitlines():
         match = re.match(r"^\s*(\d{1,2})[.)\s:-]+(.+)$", line.strip())
         if match:
