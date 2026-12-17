@@ -57,7 +57,7 @@ jobs:
         run: python upload.py
 
       - name: Set generated thumbnail
-        run: python set_thumbnail.py
+        run: VIDEO_ID="$(cat video_id.txt)" python set_thumbnail.py
 
       - name: Upload production artifacts for review
         if: always()
