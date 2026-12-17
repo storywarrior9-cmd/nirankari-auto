@@ -74,7 +74,8 @@ def channel_search_terms(token):
             if attempt < 2:
                 time.sleep(8 * (attempt + 1))
     else:
-        raise RuntimeError(f"YouTube Search Analytics unavailable after 3 attempts: {last_error}")
+        print("YouTube Search Analytics unavailable after retries; trying YouTube autocomplete:", last_error)
+        report = {}
     columns = [column.get("name", "") for column in report.get("columnHeaders", [])]
     terms = []
     for row in report.get("rows", []):
