@@ -6,7 +6,7 @@ import shutil
 from io import BytesIO
 
 import requests
-from PIL import Image, ImageFilter, ImageEnhance
+from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
 
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 API = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -114,10 +114,13 @@ def cloudflare_reference_scene(reference_path, nature_prompt):
     reference = Image.open(reference_path).convert("RGB")
     # Use a softly feathered rectangular photo panel, keeping the entire source intact.
     reference.thumbnail((int(W * 0.88), int(H * 0.68)), Image.LANCZOS)
-    panel = Image.new("RGB", (W, H), (0, 0, 0))
     x = (W - reference.width) // 2
     y = int(H * 0.16) + (int(H * 0.68) - reference.height) // 2
-    background.paste(reference, (x, y))
+    mask = Image.new("L", reference.size, 255)
+    # Feather the outer edge so the untouched reference photo sits more naturally
+    # over the newly generated nature background without altering the face.
+    mask = mask.filter(ImageFilter.GaussianBlur(radius=max(8, int(min(reference.size) * 0.035))))
+    background.paste(reference, (x, y), mask)
     return background
 
 random.shuffle(NATURE)
