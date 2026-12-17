@@ -126,29 +126,36 @@ def cloudflare_reference_scene(reference_path, nature_prompt):
     return background
 
 if VTYPE == "long":
+    import re
     script = open("script.txt", encoding="utf-8").read().strip()
-    chunks = [part.strip() for part in __import__("re").split(r"(?<=[।!?])\s+", script) if part.strip()]
-    groups = [" ".join(chunks[i::8]) for i in range(8)]
-    if any(len(group.split()) < 35 for group in groups):
-        raise SystemExit("Long Sakhi is too short to build eight meaningful story scenes.")
     scene_prompt = (
-        "Create exactly eight numbered English visual prompts for a cinematic 16:9 devotional Sakhi. "
-        "Use the story details below. Keep the same main woman from the supplied reference image "
-        "as visual anchor in every scene; preserve her face and white head covering. Keep recurring "
-        "character descriptions identical. Do not invent religious buildings, text, logos or historical "
-        "claims. Return one prompt per line, numbered 1 to 8. Story: " + script
+        "You are a cinematic storyboard writer. Create a sequence of numbered visual prompts "
+        "for a devotional Hindi Sakhi video. Return EXACTLY 30 prompts, numbered 1 through 30, "
+        "one prompt per line. Each prompt describes one distinct 8-second shot. The shots must "
+        "follow the story chronologically, matching its events, locations, emotions and characters. "
+        "Avoid repeating the same composition. Use varied cinematic shot types: wide, medium, close-up, "
+        "over-the-shoulder, environment details and meaningful actions. Keep all recurring characters "
+        "visually consistent: repeat their same age, face, clothing, hairstyle and appearance in every "
+        "prompt. The supplied reference woman must retain the same identity, face and white head covering "
+        "whenever she appears. Realistic Indian settings, natural human gestures, cinematic 16:9. "
+        "No text, logos, watermarks, temple, mandir, gurudwara, mosque or church. Do not invent "
+        "historical facts or depict the story as an actual documented event. Story:\n" + script
     )
     response = requests.post(
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + API,
         json={"contents": [{"parts": [{"text": scene_prompt}]}]},
-        timeout=90,
+        timeout=120,
     )
     response.raise_for_status()
     scene_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-    prompts = [line.split(".", 1)[-1].strip() for line in scene_text.splitlines()
-               if line.strip() and line.strip()[0].isdigit()]
-    if len(prompts) != 8:
-        raise SystemExit("Gemini did not return eight story scene prompts.")
+    prompts = []
+    for line in scene_text.splitlines():
+        match = re.match(r"^\s*(\d{1,2})[.)\s:-]+(.+)$", line.strip())
+        if match:
+            prompts.append((int(match.group(1)), match.group(2).strip()))
+    prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= 30]
+    if len(prompts) != 30 or any(not prompt for prompt in prompts):
+        raise SystemExit("Gemini did not return exactly 30 usable storyboard prompts.")
     for index, prompt in enumerate(prompts, start=1):
         reference = mata_files[0]
         print("LONG STORY SCENE", index, prompt[:180])
@@ -159,7 +166,7 @@ if VTYPE == "long":
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
     shutil.copy("shot1.jpg", "thumbnail.jpg")
-    print("All eight story-specific Long visuals generated.")
+    print("All 30 story-specific Long visuals generated at approximately eight-second intervals.")
 else:
     random.shuffle(NATURE)
     for index, nature in enumerate(NATURE, start=1):
