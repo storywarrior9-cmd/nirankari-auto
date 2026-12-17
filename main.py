@@ -105,8 +105,8 @@ title = saaf_karo(title)
 script = saaf_karo(script)
 if VTYPE == "long":
     opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
-    script = re.sub(r"^साध\\s+संगत\\s+जी[,.।\\s]*", "", script)
-    script = opening + "\\n\\n" + script
+    script = re.sub(r"^साध\s+संगत\s+जी[,.।\s]*", "", script)
+    script = opening + "\n\n" + script
     word_count = len(script.split())
     if word_count < 850:
         raise SystemExit(f"Long Sakhi too short ({word_count} words); refusing to render.")
