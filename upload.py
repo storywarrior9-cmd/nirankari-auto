@@ -1,4 +1,5 @@
 import os, requests, json
+from datetime import date, timedelta
 
 CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
@@ -9,7 +10,26 @@ print("REFRESH MILA:", "HAAN" if REFRESH else "NAHI")
 
 title = open("title.txt", encoding="utf-8").read().strip() if os.path.exists("title.txt") else "धन निरंकार जी"
 title = title.replace("निरंकारी", "निरंकार")
-desc = title + "\n\nधन निरंकार जी\n\n#धननिरंकारजी #निरंकारी #साखी #गीत #भक्ति"
+desc = title + "\\n\\nधन निरंकार जी 🙏\\n\\nइस साखी में जीवन, प्रेम और निरंकार की सीख को सरल भाषा में प्रस्तुत किया गया है।\\n\\n#धननिरंकारजी #निरंकारीसाखी #सत्संग #भक्ति"
+
+# Pull the channel's own highest-performing YouTube Search phrases (last 28 complete days).
+end_date = date.today() - timedelta(days=1)
+start_date = end_date - timedelta(days=27)
+analytics_response = requests.get(
+    "https://youtubeanalytics.googleapis.com/v2/reports",
+    params={
+        "ids": "channel==MINE",
+        "startDate": start_date.isoformat(),
+        "endDate": end_date.isoformat(),
+        "metrics": "views",
+        "dimensions": "insightTrafficSourceDetail",
+        "filters": "insightTrafficSourceType==YT_SEARCH",
+        "sort": "-views",
+        "maxResults": "50",
+    },
+    headers={"Authorization": "Bearer " + token},
+    timeout=45,
+)
 
 # 1. Naya Access Token lo
 print("ACCESS TOKEN LE RAHE HAIN...")
@@ -29,6 +49,46 @@ if r.status_code != 200:
 
 token = r.json()["access_token"]
 
+analytics_response = requests.get(
+    "https://youtubeanalytics.googleapis.com/v2/reports",
+    params={
+        "ids": "channel==MINE",
+        "startDate": start_date.isoformat(),
+        "endDate": end_date.isoformat(),
+        "metrics": "views",
+        "dimensions": "insightTrafficSourceDetail",
+        "filters": "insightTrafficSourceType==YT_SEARCH",
+        "sort": "-views",
+        "maxResults": "50",
+    },
+    headers={"Authorization": "Bearer " + token},
+    timeout=45,
+)
+analytics_response.raise_for_status()
+analytics_report = analytics_response.json()
+analytics_columns = [x.get("name", "") for x in analytics_report.get("columnHeaders", [])]
+seo_terms = []
+for row in analytics_report.get("rows", []):
+    item = dict(zip(analytics_columns, row))
+    phrase = str(item.get("insightTrafficSourceDetail", "")).strip()
+    if phrase and any(k in phrase.casefold() for k in (
+        "nirankari", "निरंकारी", "निरंकार", "dhan nirankar", "धन निरंकार",
+        "sakhi", "साखी", "bhajan", "भजन", "satsang", "सत्संग",
+        "hardev", "हरदेव", "mata ji", "माता जी", "सद्गुरु"
+    )):
+        seo_terms.append(phrase)
+base_tags = ["निरंकारी साखी", "धन निरंकार जी", "निरंकारी", "सत्संग", "भक्ति", "Nirankari Sakhi", "Dhan Nirankar Ji"]
+tags = []
+for item in base_tags + seo_terms:
+    if item.casefold() not in {x.casefold() for x in tags} and len(item) <= 80:
+        tags.append(item)
+    if sum(len(x) + 1 for x in tags) > 480:
+        tags.pop()
+        break
+if seo_terms:
+    desc += "\\n\\nचैनल पर खोजे गए संबंधित शब्द: " + ", ".join(seo_terms[:5])
+print("SEO SEARCH TERMS:", seo_terms[:15])
+
 # 2. Video Upload karo - UNLISTED ME
 print("VIDEO UPLOAD HO RAHA HAI - UNLISTED ME...")
 with open("final.mp4", "rb") as f:
@@ -41,7 +101,7 @@ meta = {
         "title": title[:100],
         "description": desc,
         "categoryId": "22",
-        "tags": ["निरंकारी साखी", "धन निरंकार जी", "निरंकारी", "सत्संग", "भक्ति", "Nirankari Sakhi", "Dhan Nirankar Ji"]
+        "tags": tags
     },
     "status": {
         "privacyStatus": "unlisted",
