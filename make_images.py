@@ -66,7 +66,7 @@ def cloudflare_background(nature_prompt):
     response.raise_for_status()
     return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
 
-def gemini_image(reference_path, nature_prompt):
+def gemini_image(reference_path, scene_prompt):
     if not API:
         return None
     try:
@@ -75,10 +75,12 @@ def gemini_image(reference_path, nature_prompt):
         prompt = (
             "Edit the supplied reference photo into a photorealistic cinematic scene. "
             "Preserve the woman's identity, face, expression, white clothing and head covering "
-            "as faithfully as possible. Place her naturally in this setting: "
-            + nature_prompt
-            + ". Natural light and realistic perspective. No text, logo, watermark, temple, "
-              "mandir, gurudwara, mosque or church."
+            "as faithfully as possible. Create a story-specific cinematic scene based on: "
+            + scene_prompt
+            + ". Preserve the same central woman's face, age, hairstyle, white attire and head covering "
+              "across every scene. Other recurring characters must remain visually consistent. "
+              "Natural light, realistic perspective. No text, logo, watermark, temple, mandir, "
+              "gurudwara, mosque or church."
         )
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -123,17 +125,52 @@ def cloudflare_reference_scene(reference_path, nature_prompt):
     background.paste(reference, (x, y), mask)
     return background
 
-random.shuffle(NATURE)
-for index, nature in enumerate(NATURE, start=1):
-    reference = mata_files[(index - 1) % len(mata_files)]
-    print(f"SHOT {index}: {nature}")
-    image = gemini_image(reference, nature)
-    if image is None:
-        print("Using Cloudflare FLUX for a fresh nature background with the original reference photo.")
-        image = cloudflare_reference_scene(reference, nature)
-    output = f"shot{index}.jpg"
-    image.save(output, "JPEG", quality=93)
-    print("CREATED:", output)
-
-shutil.copy("shot1.jpg", "thumbnail.jpg")
-print("All six visuals generated successfully.")
+if VTYPE == "long":
+    script = open("script.txt", encoding="utf-8").read().strip()
+    chunks = [part.strip() for part in __import__("re").split(r"(?<=[।!?])\s+", script) if part.strip()]
+    groups = [" ".join(chunks[i::8]) for i in range(8)]
+    if any(len(group.split()) < 35 for group in groups):
+        raise SystemExit("Long Sakhi is too short to build eight meaningful story scenes.")
+    scene_prompt = (
+        "Create exactly eight numbered English visual prompts for a cinematic 16:9 devotional Sakhi. "
+        "Use the story details below. Keep the same main woman from the supplied reference image "
+        "as visual anchor in every scene; preserve her face and white head covering. Keep recurring "
+        "character descriptions identical. Do not invent religious buildings, text, logos or historical "
+        "claims. Return one prompt per line, numbered 1 to 8. Story: " + script
+    )
+    response = requests.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + API,
+        json={"contents": [{"parts": [{"text": scene_prompt}]}]},
+        timeout=90,
+    )
+    response.raise_for_status()
+    scene_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    prompts = [line.split(".", 1)[-1].strip() for line in scene_text.splitlines()
+               if line.strip() and line.strip()[0].isdigit()]
+    if len(prompts) != 8:
+        raise SystemExit("Gemini did not return eight story scene prompts.")
+    for index, prompt in enumerate(prompts, start=1):
+        reference = mata_files[0]
+        print("LONG STORY SCENE", index, prompt[:180])
+        image = gemini_image(reference, prompt)
+        if image is None:
+            raise SystemExit("Story-specific Gemini image failed for scene " + str(index))
+        output = "shot" + str(index) + ".jpg"
+        image.save(output, "JPEG", quality=93)
+        print("CREATED:", output)
+    shutil.copy("shot1.jpg", "thumbnail.jpg")
+    print("All eight story-specific Long visuals generated.")
+else:
+    random.shuffle(NATURE)
+    for index, nature in enumerate(NATURE, start=1):
+        reference = mata_files[(index - 1) % len(mata_files)]
+        print("SHOT", index, nature)
+        image = gemini_image(reference, nature)
+        if image is None:
+            print("Using Cloudflare FLUX for a fresh nature background with the original reference photo.")
+            image = cloudflare_reference_scene(reference, nature)
+        output = "shot" + str(index) + ".jpg"
+        image.save(output, "JPEG", quality=93)
+        print("CREATED:", output)
+    shutil.copy("shot1.jpg", "thumbnail.jpg")
+    print("All six visuals generated successfully.")
