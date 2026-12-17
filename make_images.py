@@ -86,15 +86,29 @@ def gemini_image(reference_path, scene_prompt):
             "https://generativelanguage.googleapis.com/v1beta/models/"
             f"gemini-2.5-flash-image:generateContent?key={API}"
         )
-        response = requests.post(
-            url,
-            json={"contents": [{"parts": [
-                {"text": prompt},
-                {"inline_data": {"mime_type": "image/png", "data": encoded}},
-            ]}]},
-            timeout=120,
-        )
-        print("GEMINI IMAGE STATUS:", response.status_code)
+        request_data = {"contents": [{"parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": "image/png", "data": encoded}},
+        ]}]}
+        response = None
+        # Image generation has a stricter rate limit than text. Retry 429/5xx
+        # with long backoff instead of failing on the first busy response.
+        for attempt in range(5):
+            response = requests.post(url, json=request_data, timeout=180)
+            print("GEMINI IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
+            if response.status_code == 200:
+                break
+            if response.status_code not in (429, 500, 502, 503, 504):
+                response.raise_for_status()
+            retry_after = response.headers.get("Retry-After", "").strip()
+            try:
+                wait = max(int(retry_after), min(30 * (attempt + 1), 180))
+            except ValueError:
+                wait = min(30 * (attempt + 1), 180)
+            if attempt < 4:
+                print("Gemini image rate limit/server busy. Waiting", wait, "seconds before retry.")
+                import time
+                time.sleep(wait)
         response.raise_for_status()
         payload = response.json()
         for part in payload.get("candidates", [{}])[0].get("content", {}).get("parts", []):
@@ -189,7 +203,7 @@ if VTYPE == "long":
         print("LONG STORY SCENE", index, prompt[:180])
         image = gemini_image(reference, prompt)
         if image is None:
-            raise SystemExit("Story-specific Gemini image failed for scene " + str(index))
+            raise SystemExit("Story-specific Gemini image failed for scene " + str(index) + ". Check image API quota/rate limits; no unrelated fallback image will be substituted.")
         output = "shot" + str(index) + ".jpg"
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
