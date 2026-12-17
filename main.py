@@ -116,7 +116,7 @@ TUM SIRF SHUDDH HINDI DEVNAGARI ME LIKHOGE.
 
 if VTYPE == "long":
     PROMPT = BASE_RULE + """
-    Ek original Nirankari Sakhi likho, kam se kam 1000-1200 Hindi shabd.
+    Ek original Nirankari Sakhi likho, kam se kam 1400-1600 Hindi shabd. 4-5 minute se lambi natural narration ke liye vistaar se likho.
     - Script ki pehli line bilkul yehi honi chahiye: साध संगत जी, प्यार से कहना धन निरंकार जी।
     - Is pehli line se pehle title ya koi aur text script me nahi aana chahiye.
     - 3 bhaag: dilchasp lekin maryadit shuruaat, kahani ke natural scene aur samvaad, ant me saral jeevan-sandesh.
@@ -165,11 +165,37 @@ title = saaf_karo(title)
 script = saaf_karo(script)
 if VTYPE == "long":
     opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
-    script = re.sub(r"^साध\s+संगत\s+जी[,.।\s]*", "", script)
-    script = opening + "\n\n" + script
+
+    def normalize_long_script(raw_text):
+        cleaned = saaf_karo(raw_text)
+        cleaned = re.sub(r"^साध\s+संगत\s+जी[,.।\s]*", "", cleaned)
+        return opening + "\n\n" + cleaned
+
+    script = normalize_long_script(script)
     word_count = len(script.split())
-    if word_count < 850:
-        raise SystemExit(f"Long Sakhi too short ({word_count} words); refusing to render.")
+
+    # Ask the model to expand a short first draft instead of failing the whole run.
+    for expansion_attempt in range(1, 4):
+        if word_count >= 1000:
+            break
+        print(f"Long Sakhi is {word_count} words; requesting expansion {expansion_attempt}/3.")
+        expansion_prompt = BASE_RULE + f"""
+        Neeche di gayi original sakhi ko 1400 se 1600 Hindi shabdon tak swabhavik roop se vistaar do.
+        Maujooda kahani, patra, ghatnayein aur seekh wahi rakho. Bevajah dohrav mat karo.
+        Kahani ke drishya, prakritik samvaad, bhavna aur jeevan-sandesh ko aur gehra karo.
+        Shuruaat bilkul is line se karo: साध संगत जी, प्यार से कहना धन निरंकार जी।
+        Ant me likho: धन निरंकार जी
+        Sirf poori SCRIPT do, TITLE ya koi vyakhya nahi.
+        Vartaman script:
+        {script}
+        """
+        expanded = gemini_call(expansion_prompt)
+        if expanded.strip():
+            script = normalize_long_script(expanded)
+            word_count = len(script.split())
+
+    if word_count < 1000:
+        raise SystemExit(f"Long Sakhi still too short after 3 expansion attempts ({word_count} words); refusing to render.")
     print("LONG SCRIPT WORD COUNT:", word_count)
 
 print("FINAL TITLE:", title)
