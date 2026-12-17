@@ -1,0 +1,48 @@
+name: Rebuild Pending Shorts Visuals
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-queued-short-publisher
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout testing branch
+        uses: actions/checkout@v4
+        with:
+          ref: testing-fix
+          fetch-depth: 0
+
+      - name: Install FFmpeg and image libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install requests Pillow
+
+      - name: Rebuild all pending queued Shorts with fresh visuals
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VIDEO_TYPE: short
+        run: python rebuild_queue_visuals.py
+
+      - name: Commit rebuilt queued videos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shorts_queue/
+          if git diff --cached --quiet; then
+            echo "No queued videos changed."
+          else
+            git commit -m "Rebuild pending Shorts with fresh visuals"
+            git push origin HEAD:testing-fix
+          fi
