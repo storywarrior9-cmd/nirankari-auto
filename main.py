@@ -46,7 +46,7 @@ def gemini_call(prompt):
                 print("GEMINI MODEL:", model, "STATUS:", r.status_code)
                 if r.status_code == 200:
                     parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    generated = "\\n".join(p.get("text", "") for p in parts if p.get("text"))
+                    generated = "\n".join(p.get("text", "") for p in parts if p.get("text"))
                     if generated.strip():
                         return generated
                     print("Gemini returned no text; trying next attempt/model.")
