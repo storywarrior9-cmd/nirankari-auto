@@ -36,7 +36,20 @@ with open("final.mp4", "rb") as f:
 
 headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
 # Yahi line badli hai - public ki jagah unlisted
-meta = {"snippet": {"title": title[:100], "description": desc, "categoryId": "22"}, "status": {"privacyStatus": "unlisted"}}
+meta = {
+    "snippet": {
+        "title": title[:100],
+        "description": desc,
+        "categoryId": "22",
+        "tags": ["निरंकारी साखी", "धन निरंकार जी", "निरंकारी", "सत्संग", "भक्ति", "Nirankari Sakhi", "Dhan Nirankar Ji"]
+    },
+    "status": {
+        "privacyStatus": "unlisted",
+        "selfDeclaredMadeForKids": False,
+        # AI-generated narration and visuals: set YouTube's synthetic-media disclosure.
+        "containsSyntheticMedia": True
+    }
+}
 init = requests.post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", headers=headers, json=meta)
 print("UPLOAD INIT:", init.status_code, init.text[:300])
 upload_url = init.headers.get("Location")
