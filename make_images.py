@@ -217,7 +217,7 @@ if VTYPE == "long":
                 print("STORYBOARD MODEL:", model, "STATUS:", response.status_code)
                 if response.status_code == 200:
                     parts = response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    scene_text = "\\n".join(part.get("text", "") for part in parts if part.get("text"))
+                    scene_text = "\n".join(part.get("text", "") for part in parts if part.get("text"))
                     if scene_text.strip():
                         break
                 else:
@@ -276,7 +276,7 @@ if VTYPE == "long":
         # Deterministic last-resort storyboard: split the actual narration into
         # chronological excerpts so video production can continue without an LLM.
         print("Both text providers unavailable; building a basic chronological storyboard from the Sakhi script.")
-        sentences = [part.strip() for part in re.split(r"(?<=[।!?])\\s*", script) if part.strip()]
+        sentences = [part.strip() for part in re.split(r"(?<=[।!?])\s*", script) if part.strip()]
         if not sentences:
             raise SystemExit("No narration text available to construct storyboard.")
         prompts = []
