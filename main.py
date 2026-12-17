@@ -1,6 +1,8 @@
 import os, re, requests
 
 API = os.environ.get("GEMINI_API_KEY", "").strip()
+CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 print("TYPE:", VTYPE)
 
@@ -59,6 +61,43 @@ def gemini_call(prompt):
                 print("Retrying after", wait, "seconds...")
                 import time
                 time.sleep(wait)
+    # Gemini may be unavailable. For Long Sakhi text, use Cloudflare Workers AI.
+    if VTYPE == "long" and CF_ACCOUNT and CF_TOKEN:
+        print("Gemini unavailable; switching Long Sakhi text generation to Cloudflare Workers AI.")
+        cf_url = (
+            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+            "/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+        )
+        cf_payload = {
+            "messages": [
+                {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
+                {"role": "user", "content": prompt}
+            ],
+            "max_tokens": 6000,
+            "temperature": 0.7
+        }
+        for attempt in range(3):
+            try:
+                response = requests.post(
+                    cf_url,
+                    headers={"Authorization": "Bearer " + CF_TOKEN},
+                    json=cf_payload,
+                    timeout=180
+                )
+                print("CLOUDFLARE TEXT STATUS:", response.status_code)
+                if response.status_code == 200:
+                    result = response.json().get("result", {})
+                    generated = result.get("response", "")
+                    if generated.strip():
+                        return generated
+                    print("Cloudflare text response was empty:", str(result)[:400])
+                else:
+                    print(response.text[:500])
+            except Exception as exc:
+                print("CLOUDFLARE TEXT ERROR:", exc)
+            if attempt < 2:
+                import time
+                time.sleep(15 * (attempt + 1))
     return ""
 
 BASE_RULE = """
@@ -105,7 +144,7 @@ print("GEMINI RAW:", out[:500])
 
 if not out:
     if VTYPE == "long":
-        raise SystemExit("Gemini did not generate the Long Sakhi. Refusing to publish a short fallback.")
+        raise SystemExit("Neither Gemini nor Cloudflare Workers AI generated the Long Sakhi. Refusing to publish a fallback.")
     else:
         out = "TITLE: धन निरंकार जी | मन को शांति देने वाला गीत\nSCRIPT:\nधन निरंकार जी, धन निरंकार जी,\nमन में बस जाए तेरा नाम।\nप्रेम से जो तुझे पुकारे,\nमिल जाए उसको सुख धाम।\nधन निरंकार जी।"
 
