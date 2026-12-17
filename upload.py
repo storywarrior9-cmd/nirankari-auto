@@ -10,27 +10,11 @@ print("REFRESH MILA:", "HAAN" if REFRESH else "NAHI")
 
 title = open("title.txt", encoding="utf-8").read().strip() if os.path.exists("title.txt") else "धन निरंकार जी"
 title = title.replace("निरंकारी", "निरंकार")
-desc = title + "\\n\\nधन निरंकार जी 🙏\\n\\nइस साखी में जीवन, प्रेम और निरंकार की सीख को सरल भाषा में प्रस्तुत किया गया है।\\n\\n#धननिरंकारजी #निरंकारीसाखी #सत्संग #भक्ति"
+desc = title + "\n\nधन निरंकार जी 🙏\n\nइस साखी में जीवन, प्रेम और निरंकार की सीख को सरल भाषा में प्रस्तुत किया गया है।\n\n#धननिरंकारजी #निरंकारीसाखी #सत्संग #भक्ति"
 
 # Pull the channel's own highest-performing YouTube Search phrases (last 28 complete days).
 end_date = date.today() - timedelta(days=1)
 start_date = end_date - timedelta(days=27)
-analytics_response = requests.get(
-    "https://youtubeanalytics.googleapis.com/v2/reports",
-    params={
-        "ids": "channel==MINE",
-        "startDate": start_date.isoformat(),
-        "endDate": end_date.isoformat(),
-        "metrics": "views",
-        "dimensions": "insightTrafficSourceDetail",
-        "filters": "insightTrafficSourceType==YT_SEARCH",
-        "sort": "-views",
-        "maxResults": "50",
-    },
-    headers={"Authorization": "Bearer " + token},
-    timeout=45,
-)
-
 # 1. Naya Access Token lo
 print("ACCESS TOKEN LE RAHE HAIN...")
 r = requests.post("https://oauth2.googleapis.com/token", data={
@@ -86,7 +70,7 @@ for item in base_tags + seo_terms:
         tags.pop()
         break
 if seo_terms:
-    desc += "\\n\\nचैनल पर खोजे गए संबंधित शब्द: " + ", ".join(seo_terms[:5])
+    desc += "\n\nचैनल पर खोजे गए संबंधित शब्द: " + ", ".join(seo_terms[:5])
 print("SEO SEARCH TERMS:", seo_terms[:15])
 
 # 2. Video Upload karo - UNLISTED ME
