@@ -37,7 +37,7 @@ def gemini_call(prompt):
         return ""
     data = {"contents": [{"parts": [{"text": prompt}]}]}
     # Use current supported models; retry temporary capacity errors with backoff.
-    models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    models = ["gemini-3.1-flash-lite"]
     for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
         for attempt in range(4):
@@ -61,43 +61,47 @@ def gemini_call(prompt):
                 print("Retrying after", wait, "seconds...")
                 import time
                 time.sleep(wait)
-    # Gemini may be unavailable. For Long Sakhi text, use Cloudflare Workers AI.
+    # Gemini may be unavailable. Fall back across independent Cloudflare text models.
     if VTYPE == "long" and CF_ACCOUNT and CF_TOKEN:
-        print("Gemini unavailable; switching Long Sakhi text generation to Cloudflare Workers AI.")
-        cf_url = (
-            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
-            "/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-        )
-        cf_payload = {
-            "messages": [
-                {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
-                {"role": "user", "content": prompt}
-            ],
-            "max_tokens": 6000,
-            "temperature": 0.7
-        }
-        for attempt in range(3):
-            try:
-                response = requests.post(
-                    cf_url,
-                    headers={"Authorization": "Bearer " + CF_TOKEN},
-                    json=cf_payload,
-                    timeout=180
-                )
-                print("CLOUDFLARE TEXT STATUS:", response.status_code)
-                if response.status_code == 200:
-                    result = response.json().get("result", {})
-                    generated = result.get("response", "")
-                    if generated.strip():
-                        return generated
-                    print("Cloudflare text response was empty:", str(result)[:400])
-                else:
-                    print(response.text[:500])
-            except Exception as exc:
-                print("CLOUDFLARE TEXT ERROR:", exc)
-            if attempt < 2:
-                import time
-                time.sleep(15 * (attempt + 1))
+        cloudflare_models = [
+            "@cf/google/gemma-4-26b-a4b-it",
+            "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        ]
+        for cf_model in cloudflare_models:
+            print("Trying Cloudflare text model:", cf_model)
+            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
+            cf_payload = {
+                "messages": [
+                    {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
+                    {"role": "user", "content": prompt}
+                ],
+                "max_tokens": 6000,
+                "temperature": 0.7
+            }
+            for attempt in range(3):
+                try:
+                    response = requests.post(
+                        cf_url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json=cf_payload,
+                        timeout=180
+                    )
+                    print("CLOUDFLARE TEXT MODEL:", cf_model, "STATUS:", response.status_code)
+                    if response.status_code == 200:
+                        result = response.json().get("result", {})
+                        generated = result.get("response", "")
+                        if generated.strip():
+                            return generated
+                        print("Cloudflare text response was empty:", str(result)[:400])
+                    else:
+                        print(response.text[:500])
+                        if response.status_code not in (429, 500, 502, 503, 504):
+                            break
+                except Exception as exc:
+                    print("CLOUDFLARE TEXT ERROR:", cf_model, exc)
+                if attempt < 2:
+                    import time
+                    time.sleep(15 * (attempt + 1))
     return ""
 
 BASE_RULE = """
