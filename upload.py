@@ -61,6 +61,19 @@ for row in analytics_report.get("rows", []):
         "hardev", "हरदेव", "mata ji", "माता जी", "सद्गुरु"
     )):
         seo_terms.append(phrase)
+# Fetch YouTube search autocomplete suggestions for this Sakhi's actual title/topic.
+try:
+    suggestion_response = requests.get(
+        "https://suggestqueries.google.com/complete/search",
+        params={"client": "firefox", "ds": "yt", "q": title},
+        timeout=20,
+    )
+    suggestion_response.raise_for_status()
+    suggestions = suggestion_response.json()[1]
+    seo_terms.extend([str(x).strip() for x in suggestions if str(x).strip()])
+except Exception as exc:
+    print("YouTube autocomplete unavailable; using channel Analytics only:", exc)
+
 base_tags = ["निरंकारी साखी", "धन निरंकार जी", "निरंकारी", "सत्संग", "भक्ति", "Nirankari Sakhi", "Dhan Nirankar Ji"]
 tags = []
 for item in base_tags + seo_terms:
