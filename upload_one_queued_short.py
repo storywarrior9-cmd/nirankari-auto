@@ -5,7 +5,8 @@ import pathlib
 import re
 import subprocess
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -164,6 +165,15 @@ def upload(path, token, terms):
         "Authorization": "Bearer " + token,
         "Content-Type": "application/json",
     }
+    # Upload in advance and let YouTube publish at 07:00 IST.
+    # This removes the exact publishing minute from GitHub Actions uptime.
+    india = ZoneInfo("Asia/Kolkata")
+    now = datetime.now(india)
+    publish_at = now.replace(hour=7, minute=0, second=0, microsecond=0)
+    if publish_at <= now + timedelta(minutes=30):
+        publish_at += timedelta(days=1)
+    publish_at_iso = publish_at.isoformat()
+    print("SHORT WILL BE SCHEDULED FOR:", publish_at_iso)
     metadata = {
         "snippet": {
             "title": title,
@@ -172,7 +182,8 @@ def upload(path, token, terms):
             "tags": tags,
         },
         "status": {
-            "privacyStatus": "public",
+            "privacyStatus": "private",
+            "publishAt": publish_at_iso,
             "selfDeclaredMadeForKids": False,
             # AI-generated devotional audio and visuals; disclose in YouTube Studio.
             "containsSyntheticMedia": True,
@@ -197,7 +208,7 @@ def upload(path, token, terms):
         )
     result.raise_for_status()
     video_id = result.json()["id"]
-    print("PUBLIC VIDEO:", "https://youtu.be/" + video_id)
+    print("SCHEDULED VIDEO:", "https://youtu.be/" + video_id, "PUBLISH AT:", publish_at_iso)
     print("SEO TITLE:", title)
     print("SEO TAGS:", ", ".join(tags))
     return video_id
