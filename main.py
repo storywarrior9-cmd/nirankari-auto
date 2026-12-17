@@ -169,6 +169,20 @@ if VTYPE == "long":
     def normalize_long_script(raw_text):
         cleaned = saaf_karo(raw_text)
         cleaned = re.sub(r"^साध\s+संगत\s+जी[,.।\s]*", "", cleaned)
+        # The model sometimes repeats the second half of the greeting immediately
+        # after the required opening. Remove that duplicate only at the start.
+        cleaned = re.sub(
+            r"^(?:प्यार\s+से\s+कहना\s+)?धन\s+निरंकार\s+जी[,.।!\s]*",
+            "",
+            cleaned,
+            count=1,
+        )
+        cleaned = re.sub(
+            r"^प्यार\s+से\s+कहना\s+धन\s+निरंकार\s+जी[,.।!\s]*",
+            "",
+            cleaned,
+            count=1,
+        )
         return opening + "\n\n" + cleaned
 
     script = normalize_long_script(script)
