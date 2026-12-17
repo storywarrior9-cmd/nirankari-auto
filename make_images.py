@@ -148,13 +148,34 @@ if VTYPE == "long":
         "No text, logos, watermarks, temple, mandir, gurudwara, mosque or church. Do not invent "
         "historical facts or depict the story as an actual documented event. Story:\n" + script
     )
-    response = requests.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + API,
-        json={"contents": [{"parts": [{"text": scene_prompt}]}]},
-        timeout=120,
-    )
-    response.raise_for_status()
-    scene_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    scene_text = ""
+    storyboard_data = {"contents": [{"parts": [{"text": scene_prompt}]}]}
+    for model in ("gemini-3.5-flash-lite", "gemini-3.8-flash"):
+        model_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
+        for attempt in range(4):
+            try:
+                response = requests.post(model_url, json=storyboard_data, timeout=180)
+                print("STORYBOARD MODEL:", model, "STATUS:", response.status_code)
+                if response.status_code == 200:
+                    parts = response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    scene_text = "\\n".join(part.get("text", "") for part in parts if part.get("text"))
+                    if scene_text.strip():
+                        break
+                else:
+                    print(response.text[:500])
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        break
+            except Exception as exc:
+                print("STORYBOARD REQUEST FAILED:", exc)
+            if attempt < 3:
+                wait = min(10 * (2 ** attempt), 60)
+                print("Retrying storyboard after", wait, "seconds...")
+                import time
+                time.sleep(wait)
+        if scene_text.strip():
+            break
+    if not scene_text.strip():
+        raise SystemExit("Gemini storyboard generation unavailable after retries and model fallback.")
     prompts = []
     for line in scene_text.splitlines():
         match = re.match(r"^\s*(\d{1,2})[.)\s:-]+(.+)$", line.strip())
