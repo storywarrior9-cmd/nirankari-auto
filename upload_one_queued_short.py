@@ -55,7 +55,7 @@ def channel_search_terms(token):
         "dimensions": "insightTrafficSourceDetail",
         "filters": "insightTrafficSourceType==YT_SEARCH",
         "sort": "-views",
-        "maxResults": "50",
+        "maxResults": "25",
     }
     last_error = None
     for attempt in range(3):
@@ -118,46 +118,53 @@ def clean_song_name(path):
 
 def build_metadata(path, terms):
     song_name = clean_song_name(path)
-    # Use the best-performing relevant phrase only when it adds useful context.
     if not terms:
-        raise RuntimeError("No relevant YouTube Search Analytics phrases returned; refusing generic SEO upload.")
+        raise RuntimeError("No relevant YouTube Search Analytics/autocomplete phrases; keep Short queued.")
+    # Rank actual channel Analytics terms first (views), then autocomplete suggestions.
     best_phrase = terms[0][0]
-    title_prefix = best_phrase
-    if song_name and song_name.casefold() not in best_phrase.casefold():
-        title_prefix += " | " + song_name
-    suffix = " | धन निरंकार जी"
-    title = title_prefix[:100 - len(suffix)].rstrip(" |") + suffix
+    title_parts = [song_name]
+    if best_phrase.casefold() not in song_name.casefold():
+        title_parts.append(best_phrase)
+    title = " | ".join(part for part in title_parts if part)
+    if "धन निरंकार जी" not in title:
+        title += " | धन निरंकार जी"
+    title = title[:100].rstrip(" |")
 
-    tags = [
+    base_tags = [
         "धन निरंकार जी", "निरंकारी भजन", "निरंकारी", "भक्ति भजन",
-        "Nirankari Bhajan", "Dhan Nirankar Ji", "Shorts",
+        "सत्संग", "निरंकारी विचार", "Nirankari Bhajan",
+        "Dhan Nirankar Ji", "Nirankari Mission", "Shorts"
     ]
-    for phrase, _views in terms:
-        phrase = phrase.strip()
-        if phrase and len(phrase) <= 80 and phrase.casefold() not in {t.casefold() for t in tags}:
-            tags.append(phrase)
-    # YouTube's combined tag character limit is 500.
     final_tags = []
     used = 0
-    for tag in tags:
+    for tag in base_tags + [phrase for phrase, _views in terms]:
+        tag = " ".join(str(tag).split()).strip()
+        if not tag or len(tag) > 100 or tag.casefold() in {x.casefold() for x in final_tags}:
+            continue
         extra = len(tag) + (1 if final_tags else 0)
-        if used + extra <= 500:
+        if used + extra <= 480:
             final_tags.append(tag)
             used += extra
 
+    keyword_line = " • ".join(phrase for phrase, _views in terms[:8])
     description_lines = [
+        title,
+        "",
         "धन निरंकार जी 🙏",
         "",
-        f"{song_name} — निरंकारी भजन की मधुर प्रस्तुति।",
+        f"{song_name} — निरंकारी भक्ति-भाव से जुड़ी एक मधुर प्रस्तुति।",
+        "इस भजन के माध्यम से निरंकार की याद, प्रेम, विनम्रता और सकारात्मकता का संदेश साझा किया गया है।",
         "",
-        "ऐसे ही भक्ति-भाव से जुड़े भजनों के लिए चैनल से जुड़े रहें।",
+        "भजन सुनें, मनन करें और अच्छा लगे तो परिवार व संगत के साथ साझा करें।",
+        "ऐसे ही निरंकारी भजन और आध्यात्मिक प्रस्तुतियों के लिए चैनल से जुड़े रहें।",
         "",
-        "#धननिरंकारजी #निरंकारीभजन #भजन #Shorts",
+        "धन निरंकार जी।",
+        "",
+        "#धननिरंकारजी #निरंकारीभजन #भक्ति #सत्संग #Shorts"
     ]
-    if best_phrase:
-        description_lines.extend(["", f"संबंधित खोज: {best_phrase}"])
-    return title, "\n".join(description_lines), final_tags
-
+    if keyword_line:
+        description_lines.extend(["", "संबंधित खोज शब्द: " + keyword_line])
+    return title, "\\n".join(description_lines), final_tags
 
 def upload(path, token, terms):
     title, description, tags = build_metadata(path, terms)
