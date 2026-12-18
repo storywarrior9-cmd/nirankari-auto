@@ -14,7 +14,7 @@ title = title.replace("निरंकारी", "निरंकार").strip
 script = open("script.txt", encoding="utf-8").read().strip() if os.path.exists("script.txt") else ""
 
 def clean_text(value):
-    return " ".join(str(value).replace("\\n", " ").split()).strip()
+    return " ".join(str(value).replace("\n", " ").split()).strip()
 
 def story_excerpt(value, limit=900):
     value = value.replace("साध संगत जी, प्यार से कहना धन निरंकार जी।", "").strip()
@@ -153,7 +153,7 @@ desc_parts = [
 ]
 if keyword_line:
     desc_parts.extend(["", "संबंधित खोज शब्द: " + keyword_line])
-desc = "\\n".join(desc_parts)[:4900]
+desc = "\n".join(desc_parts)[:4900]
 
 print("SEO ANALYTICS AVAILABLE:", analytics_ok)
 print("SEO ANALYTICS TERMS:", [(x["phrase"], x["views"]) for x in relevant_terms[:15]])
