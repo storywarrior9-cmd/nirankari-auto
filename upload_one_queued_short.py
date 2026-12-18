@@ -164,7 +164,7 @@ def build_metadata(path, terms):
     ]
     if keyword_line:
         description_lines.extend(["", "संबंधित खोज शब्द: " + keyword_line])
-    return title, "\\n".join(description_lines), final_tags
+    return title, "\n".join(description_lines), final_tags
 
 def upload(path, token, terms):
     title, description, tags = build_metadata(path, terms)
