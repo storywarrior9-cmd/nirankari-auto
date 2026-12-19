@@ -136,15 +136,24 @@ def build_metadata(path, terms):
         "Dhan Nirankar Ji", "Nirankari Mission", "Shorts"
     ]
     final_tags = []
-    used = 0
-    for tag in base_tags + [phrase for phrase, _views in terms]:
-        tag = " ".join(str(tag).split()).strip()
-        if not tag or len(tag) > 100 or tag.casefold() in {x.casefold() for x in final_tags}:
+    used_bytes = 0
+    seen_tags = set()
+    for raw_tag in base_tags + [phrase for phrase, _views in terms]:
+        # YouTube rejects malformed tag values. Keep only letters, digits and
+        # spaces (including Devanagari), then enforce the aggregate UTF-8 limit.
+        tag = " ".join(str(raw_tag).split()).strip()
+        tag = re.sub(r"[^\\w\\s]", " ", tag, flags=re.UNICODE)
+        tag = " ".join(tag.split()).strip(" _")
+        folded = tag.casefold()
+        if not tag or len(tag) > 100 or folded in seen_tags:
             continue
-        extra = len(tag) + (1 if final_tags else 0)
-        if used + extra <= 480:
+        extra_bytes = len(tag.encode("utf-8")) + (1 if final_tags else 0)
+        if used_bytes + extra_bytes <= 450 and len(final_tags) < 30:
             final_tags.append(tag)
-            used += extra
+            seen_tags.add(folded)
+            used_bytes += extra_bytes
+    if not final_tags:
+        raise RuntimeError("SEO tag sanitization produced no valid YouTube tags; keep Short queued.")
 
     keyword_line = " • ".join(phrase for phrase, _views in terms[:8])
     description_lines = [
