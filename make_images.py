@@ -188,22 +188,53 @@ def gemini_image(reference_path, scene_prompt):
         return None
 
 def cloudflare_reference_scene(reference_path, nature_prompt):
-    # FLUX creates a fresh nature background; the untouched reference photo is
-    # placed over it to avoid inventing or altering the person's identity.
-    background = cloudflare_background(nature_prompt).filter(
-        ImageFilter.GaussianBlur(radius=max(2, int(min(W, H) * 0.002)))
+    """Create a cinematic portrait composite while preserving the supplied face."""
+    try:
+        from rembg import remove, new_session
+    except ImportError as exc:
+        raise RuntimeError("rembg is required for clean portrait cutouts; refusing to render a black photo panel.") from exc
+
+    background = cloudflare_background(nature_prompt).convert("RGBA")
+    # Add depth to the landscape without making it compete with the subject.
+    background = background.filter(
+        ImageFilter.GaussianBlur(radius=max(2, int(min(W, H) * 0.0015)))
     )
-    reference = Image.open(reference_path).convert("RGB")
-    # Use a softly feathered rectangular photo panel, keeping the entire source intact.
-    reference.thumbnail((int(W * 0.88), int(H * 0.68)), Image.LANCZOS)
-    x = (W - reference.width) // 2
-    y = int(H * 0.16) + (int(H * 0.68) - reference.height) // 2
-    mask = Image.new("L", reference.size, 255)
-    # Feather the outer edge so the untouched reference photo sits more naturally
-    # over the newly generated nature background without altering the face.
-    mask = mask.filter(ImageFilter.GaussianBlur(radius=max(8, int(min(reference.size) * 0.035))))
-    background.paste(reference, (x, y), mask)
-    return background
+    reference = Image.open(reference_path).convert("RGBA")
+    session = new_session("u2net")
+    portrait = remove(reference, session=session).convert("RGBA")
+    bbox = portrait.getbbox()
+    if not bbox:
+        raise RuntimeError("Background removal returned an empty portrait.")
+    portrait = portrait.crop(bbox)
+
+    # Keep the original pixels of the face; only remove the black/flat backdrop.
+    target_h = int(H * 0.76)
+    target_w = int(portrait.width * target_h / portrait.height)
+    if target_w > int(W * 0.94):
+        target_w = int(W * 0.94)
+        target_h = int(portrait.height * target_w / portrait.width)
+    portrait = portrait.resize((target_w, target_h), Image.LANCZOS)
+
+    # Refined soft shadow and a restrained warm rim light create separation.
+    alpha = portrait.getchannel("A")
+    shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(max(10, int(W * 0.025))))
+    shadow = Image.new("RGBA", portrait.size, (8, 12, 20, 0))
+    shadow.putalpha(shadow_alpha.point(lambda value: int(value * 0.48)))
+    x = (W - target_w) // 2
+    y = int(H * 0.08) + max(0, (int(H * 0.80) - target_h) // 2)
+    background.alpha_composite(shadow, (x + 5, y + 18))
+    background.alpha_composite(portrait, (x, y))
+
+    # Cinematic lower gradient and subtle gold accent; no text is baked in.
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    for yy in range(int(H * 0.78), H):
+        strength = int(105 * (yy - H * 0.78) / (H * 0.22))
+        draw.line((0, yy, W, yy), fill=(5, 12, 20, strength))
+    draw.line((int(W * 0.12), int(H * 0.94), int(W * 0.88), int(H * 0.94)),
+              fill=(218, 181, 105, 150), width=max(2, W // 540))
+    background.alpha_composite(overlay)
+    return background.convert("RGB")
 
 if VTYPE == "long":
     import re
@@ -333,10 +364,8 @@ else:
     for index, nature in enumerate(NATURE, start=1):
         reference = mata_files[(index - 1) % len(mata_files)]
         print("SHOT", index, nature)
-        image = gemini_image(reference, nature)
-        if image is None:
-            print("Using Cloudflare FLUX for a fresh nature background with the original reference photo.")
-            image = cloudflare_reference_scene(reference, nature)
+        print("Using identity-preserving portrait cutout over a cinematic Cloudflare background.")
+        image = cloudflare_reference_scene(reference, nature)
         output = "shot" + str(index) + ".jpg"
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
