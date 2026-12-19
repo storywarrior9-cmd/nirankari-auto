@@ -202,7 +202,20 @@ def upload(path, token, terms):
         json=metadata,
         timeout=30,
     )
-    init.raise_for_status()
+    if not init.ok:
+        print("YOUTUBE UPLOAD INIT FAILED:", init.status_code)
+        print("YOUTUBE API ERROR BODY:", init.text[:4000])
+        try:
+            error_data = init.json().get("error", {})
+            print("YOUTUBE API ERROR REASON:", [
+                item.get("reason", "") for item in error_data.get("errors", [])
+            ])
+        except Exception:
+            pass
+        raise RuntimeError(
+            f"YouTube rejected Short upload initialization ({init.status_code}); "
+            "the queued MP4 is being kept for retry."
+        )
     location = init.headers.get("Location")
     if not location:
         raise RuntimeError("YouTube did not return a resumable upload URL.")
