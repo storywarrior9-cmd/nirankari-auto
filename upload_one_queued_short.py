@@ -142,7 +142,7 @@ def build_metadata(path, terms):
         # YouTube rejects malformed tag values. Keep only letters, digits and
         # spaces (including Devanagari), then enforce the aggregate UTF-8 limit.
         tag = " ".join(str(raw_tag).split()).strip()
-        tag = re.sub(r"[^\\w\\s]", " ", tag, flags=re.UNICODE)
+        tag = re.sub(r"[^\w\s]", " ", tag, flags=re.UNICODE)
         tag = " ".join(tag.split()).strip(" _")
         folded = tag.casefold()
         if not tag or len(tag) > 100 or folded in seen_tags:
