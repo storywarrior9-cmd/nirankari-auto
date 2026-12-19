@@ -103,7 +103,15 @@ def main():
         cmd += ["-i",str(audio)]
         filters = []
         for i in range(6):
-            filters.append(f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p[v{i}]")
+            frames = max(1, int(round(each * 30)))
+            # Slow Ken Burns movement keeps still artwork cinematic.
+            zoom = "if(eq(on,0),1.0,min(zoom+0.00045,1.045))"
+            filters.append(
+                f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+                f"crop=1080:1920,setsar=1,zoompan=z='{zoom}':"
+                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d={frames}:s=1080x1920:fps=30,format=yuv420p[v{i}]"
+            )
         filters.append("".join(f"[v{i}]" for i in range(6)) + "concat=n=6:v=1:a=0[v]")
         cmd += ["-filter_complex",";".join(filters),"-map","[v]","-map","6:a",
                 "-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","192k",
