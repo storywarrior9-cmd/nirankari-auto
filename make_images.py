@@ -13,11 +13,11 @@ API = os.environ.get("GEMINI_API_KEY", "").strip()
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
-mata_files = sorted(glob.glob("mata*.png"))
-if not mata_files:
-    mata_files = sorted(glob.glob("Satguru*.png"))
+# Include every approved reference image, not just one filename pattern.
+mata_files = sorted(set(glob.glob("mata*.png") + glob.glob("Satguru*.png")))
 if not mata_files:
     raise SystemExit("Reference image missing: add mata*.png or Satguru*.png.")
+print("APPROVED REFERENCE IMAGES:", ", ".join(mata_files))
 
 W, H = (1280, 720) if VTYPE == "long" else (1080, 1920)
 
@@ -365,6 +365,7 @@ else:
     for index, nature in enumerate(NATURE, start=1):
         reference = mata_files[(index - 1) % len(mata_files)]
         print("SHOT", index, nature)
+        print("REFERENCE TEST:", reference)
         print("Using identity-preserving portrait cutout over a cinematic Cloudflare background.")
         image = cloudflare_reference_scene(reference, nature)
         output = "shot" + str(index) + ".jpg"
