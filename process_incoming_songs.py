@@ -99,7 +99,7 @@ def main():
         each = length / 6
         cmd = ["ffmpeg","-y"]
         for shot in shots:
-            cmd += ["-loop","1","-t",f"{each:.3f}","-i",str(shot)]
+            cmd += ["-i",str(shot)]
         cmd += ["-i",str(audio)]
         filters = []
         for i in range(6):
