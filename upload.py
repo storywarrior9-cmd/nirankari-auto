@@ -72,7 +72,7 @@ except Exception as exc:
 
 # Search autocomplete for the exact Sakhi title and its real story topic.
 autocomplete_terms = []
-for seed in (title, "निरंकारी साखी", "धन निरंकार जी"):
+for seed in (title, clean_text(script[:220]), "निरंकारी साखी", "धन निरंकार जी"):
     try:
         response = requests.get(
             "https://suggestqueries.google.com/complete/search",
@@ -84,7 +84,7 @@ for seed in (title, "निरंकारी साखी", "धन निर�
     except Exception as exc:
         print("YouTube autocomplete failed for", seed, str(exc)[:250])
 
-# Keep Analytics ranking (views) first; append only unique autocomplete suggestions.
+# Deduplicate search phrases, then rank them against this exact Sakhi title/script.
 ordered_terms = []
 seen_terms = set()
 for item in sorted(seo_terms, key=lambda x: x["views"], reverse=True):
@@ -97,10 +97,15 @@ for phrase in autocomplete_terms:
         ordered_terms.append({"phrase": phrase, "views": None, "source": "youtube_autocomplete"})
         seen_terms.add(phrase.casefold())
 
-# Topic relevance guard: use channel terms only when relevant to Nirankari/Sakhi content.
+# Keep only devotional-channel terms and prioritize phrases matching this video's topic.
 relevant_markers = ("निरंकारी", "निरंकार", "धन निरंकार", "साखी", "सत्संग", "भजन", "भक्ति",
                     "nirankari", "dhan nirankar", "sakhi", "satsang", "bhajan", "devotional")
 relevant_terms = [x for x in ordered_terms if any(m.casefold() in x["phrase"].casefold() for m in relevant_markers)]
+topic_words = set(re.findall(r"[\\w]+", (title + " " + story_summary).casefold(), flags=re.UNICODE))
+def topic_score(item):
+    phrase_words = set(re.findall(r"[\\w]+", item["phrase"].casefold(), flags=re.UNICODE))
+    return (len(topic_words & phrase_words), item.get("views") or 0)
+relevant_terms.sort(key=topic_score, reverse=True)
 
 # Build a readable title from the actual Sakhi title plus a relevant search phrase.
 best_phrase = relevant_terms[0]["phrase"] if relevant_terms else "निरंकारी साखी"
@@ -110,7 +115,7 @@ else:
     seo_title = f"{title} | {best_phrase}"
 if "धन निरंकार जी" not in seo_title:
     seo_title += " | धन निरंकार जी"
-seo_title = seo_title[:100].rstrip(" |")
+seo_title = seo_title[:70].rstrip(" |")
 
 base_tags = [
     "निरंकारी साखी", "धन निरंकार जी", "निरंकारी", "सत्संग",
