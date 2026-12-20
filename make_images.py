@@ -13,10 +13,13 @@ API = os.environ.get("GEMINI_API_KEY", "").strip()
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
-# Include every approved reference image, not just one filename pattern.
-mata_files = sorted(set(glob.glob("mata*.png") + glob.glob("Satguru*.png")))
+# Load only the owner's ten approved reference images from the dedicated folder.
+# Select six distinct references per generated Short so the batch varies while
+# every source image remains available for future runs.
+REFERENCE_DIR = "reference_images"
+mata_files = sorted(glob.glob(os.path.join(REFERENCE_DIR, "*.png")))
 if not mata_files:
-    raise SystemExit("Reference image missing: add mata*.png or Satguru*.png.")
+    raise SystemExit("Approved references missing: add PNG files to reference_images/.")
 print("APPROVED REFERENCE IMAGES:", ", ".join(mata_files))
 
 W, H = (1280, 720) if VTYPE == "long" else (1080, 1920)
@@ -362,8 +365,11 @@ if VTYPE == "long":
     print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
 else:
     random.shuffle(NATURE)
+    selected_references = random.sample(mata_files, k=min(6, len(mata_files)))
+    if len(selected_references) < 6:
+        raise SystemExit("At least six approved PNG references are required in reference_images/.")
     for index, nature in enumerate(NATURE, start=1):
-        reference = mata_files[(index - 1) % len(mata_files)]
+        reference = selected_references[index - 1]
         print("SHOT", index, nature)
         print("REFERENCE TEST:", reference)
         print("Using identity-preserving portrait cutout over a cinematic Cloudflare background.")
