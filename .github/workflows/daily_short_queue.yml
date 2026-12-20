@@ -2,7 +2,7 @@ name: Schedule One Queued Short Daily for 7 AM IST
 
 on:
   schedule:
-    - cron: '30 0 * * *' # 06:00 IST; schedule video for 07:00 IST
+    - cron: '0 0 * * *' # 05:30 IST; schedule video for 07:00 IST
   workflow_dispatch:
 
 permissions:
