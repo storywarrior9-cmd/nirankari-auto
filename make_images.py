@@ -208,20 +208,21 @@ def cloudflare_reference_scene(reference_path, nature_prompt):
     portrait = portrait.crop(bbox)
 
     # Keep the original pixels of the face; only remove the black/flat backdrop.
-    target_h = int(H * 0.76)
+    target_h = int(H * 0.88)
     target_w = int(portrait.width * target_h / portrait.height)
-    if target_w > int(W * 0.94):
-        target_w = int(W * 0.94)
+    if target_w > int(W * 0.96):
+        target_w = int(W * 0.96)
         target_h = int(portrait.height * target_w / portrait.width)
     portrait = portrait.resize((target_w, target_h), Image.LANCZOS)
 
-    # Refined soft shadow and a restrained warm rim light create separation.
+    # Anchor the cutout to the bottom edge so it stands on the scene's base
+    # instead of floating in the middle of the background.
     alpha = portrait.getchannel("A")
     shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(max(10, int(W * 0.025))))
     shadow = Image.new("RGBA", portrait.size, (8, 12, 20, 0))
     shadow.putalpha(shadow_alpha.point(lambda value: int(value * 0.48)))
     x = (W - target_w) // 2
-    y = int(H * 0.08) + max(0, (int(H * 0.80) - target_h) // 2)
+    y = H - target_h
     background.alpha_composite(shadow, (x + 5, y + 18))
     background.alpha_composite(portrait, (x, y))
 
