@@ -133,7 +133,7 @@ def build_metadata(path, terms):
     if not terms:
         raise RuntimeError("No relevant YouTube Search Analytics/autocomplete phrases; keep Short queued.")
     # Rank actual channel Analytics terms first (views), then autocomplete suggestions.
-    best_phrase = terms[0][0]
+    best_phrase = terms[0][0] if rank_terms_for_topic(terms, song_name) and rank_terms_for_topic(terms, song_name)[0][0] else "निरंकारी भजन"
     title_parts = [song_name]
     if best_phrase.casefold() not in song_name.casefold():
         title_parts.append(best_phrase)
