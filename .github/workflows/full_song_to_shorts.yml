@@ -62,13 +62,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python queue_shorts.py
 
-      - name: Publish only one Short today
-        env:
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python upload_one_queued_short.py
-
+      # Publishing is intentionally separated from rendering while visual quality is being fixed.
       - name: Save generated files and upload link
         if: always()
         uses: actions/upload-artifact@v4
