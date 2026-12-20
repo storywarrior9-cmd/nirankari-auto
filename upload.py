@@ -108,7 +108,7 @@ def topic_score(item):
 relevant_terms.sort(key=topic_score, reverse=True)
 
 # Build a readable title from the actual Sakhi title plus a relevant search phrase.
-best_phrase = relevant_terms[0]["phrase"] if relevant_terms else "निरंकारी साखी"
+best_phrase = relevant_terms[0]["phrase"] if relevant_terms and topic_score(relevant_terms[0])[0] > 0 else "निरंकारी साखी"
 if best_phrase.casefold() in title.casefold():
     seo_title = title
 else:
