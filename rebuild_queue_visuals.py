@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild visuals for every pending queued Short while preserving original audio."""
+"""Rebuild one queued Short as a visual quality sample, preserving its original audio."""
 import os
 import pathlib
 import subprocess
@@ -64,10 +64,13 @@ def main():
     if not videos:
         print("Queue is empty; nothing to rebuild.")
         return
-    print(f"Pending Shorts to rebuild: {len(videos)}")
-    for video in videos:
-        rebuild(video)
-    print(f"ALL QUEUED VISUALS REBUILT: {len(videos)}")
+    # Rebuild only one sample first. Do not mass-rewrite the queue until
+    # the owner has reviewed the visual result.
+    sample = videos[0]
+    print(f"Pending Shorts: {len(videos)}")
+    print(f"QUALITY SAMPLE ONLY: {sample.name}")
+    rebuild(sample)
+    print("ONE SHORT VISUAL SAMPLE REBUILT. No YouTube upload was performed.")
 
 if __name__ == "__main__":
     main()
