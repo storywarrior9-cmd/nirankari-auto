@@ -1,8 +1,7 @@
 name: Schedule One Queued Short Daily for 7 AM IST
 
 on:
-  schedule:
-    - cron: "30 12 * * *"
+  # Automatic publishing paused until the new visual pipeline is quality-checked.
   workflow_dispatch:
 
 permissions:
