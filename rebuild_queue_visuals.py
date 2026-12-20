@@ -35,7 +35,7 @@ def rebuild(video):
         each = duration / 6
         cmd = [FFMPEG, "-y"]
         for shot in shots:
-            cmd += ["-loop", "1", "-t", f"{each:.3f}", "-i", str(shot)]
+            cmd += ["-i", str(shot)]
         cmd += ["-i", str(audio)]
         filters = []
         for i in range(6):
