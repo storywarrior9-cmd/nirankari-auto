@@ -43,7 +43,7 @@ def access_token():
     return token
 
 
-def channel_search_terms(token):
+def channel_search_terms(token, topic_seed=""):
     """Return channel search terms and views from the last 28 complete days."""
     end_date = date.today() - timedelta(days=1)
     start_date = end_date - timedelta(days=27)
@@ -87,7 +87,9 @@ def channel_search_terms(token):
             terms.append((phrase, views))
     # Add live YouTube search autocomplete suggestions for relevant channel phrases.
     suggestions = []
-    for seed in ("निरंकारी भजन", "धन निरंकार जी", "Nirankari Bhajan"):
+    for seed in (topic_seed, "निरंकारी भजन", "धन निरंकार जी", "Nirankari Bhajan"):
+        if not seed.strip():
+            continue
         try:
             response = requests.get(
                 "https://suggestqueries.google.com/complete/search",
@@ -116,8 +118,18 @@ def clean_song_name(path):
     return name or "निरंकारी भजन"
 
 
+def rank_terms_for_topic(terms, topic):
+    words = set(re.findall(r"[\w]+", topic.casefold(), flags=re.UNICODE))
+    def score(item):
+        phrase, views = item
+        phrase_words = set(re.findall(r"[\w]+", phrase.casefold(), flags=re.UNICODE))
+        return (len(words & phrase_words), views)
+    return sorted(terms, key=score, reverse=True)
+
+
 def build_metadata(path, terms):
     song_name = clean_song_name(path)
+    terms = rank_terms_for_topic(terms, song_name)
     if not terms:
         raise RuntimeError("No relevant YouTube Search Analytics/autocomplete phrases; keep Short queued.")
     # Rank actual channel Analytics terms first (views), then autocomplete suggestions.
@@ -256,7 +268,7 @@ if not videos:
 
 selected = videos[0]
 token = access_token()
-search_terms, start_date, end_date = channel_search_terms(token)
+search_terms, start_date, end_date = channel_search_terms(token, clean_song_name(selected))
 if not search_terms:
     raise SystemExit(
         f"No relevant YouTube Search Analytics terms found for {start_date} to {end_date}. "
