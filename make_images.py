@@ -240,6 +240,58 @@ def cloudflare_reference_scene(reference_path, nature_prompt):
     background.alpha_composite(overlay)
     return background.convert("RGB")
 
+def cloudflare_natural_reference_scene(reference_path, nature_prompt):
+    """Use FLUX.2 Klein image editing to place the approved person into a new nature scene."""
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
+
+    # Cloudflare FLUX.2 Klein reference inputs must be smaller than 512x512.
+    def reference_bytes(path):
+        source = Image.open(path).convert("RGB")
+        source.thumbnail((480, 480), Image.LANCZOS)
+        buffer = BytesIO()
+        source.save(buffer, format="JPEG", quality=92)
+        return buffer.getvalue()
+
+    landscape = cloudflare_background(nature_prompt)
+    landscape.thumbnail((480, 480), Image.LANCZOS)
+    landscape_buffer = BytesIO()
+    landscape.save(landscape_buffer, format="JPEG", quality=90)
+
+    prompt = (
+        "Create one seamless, photorealistic vertical 9:16 cinematic photograph. "
+        "IMAGE 0 is the real nature location and must remain the overall environment: "
+        + nature_prompt + ". "
+        "IMAGE 1 is the identity reference for the woman. Place this same woman naturally "
+        "within the landscape, at a believable human scale and with realistic perspective, "
+        "lighting, shadows and contact with the environment. Preserve her recognizable face, "
+        "facial proportions, expression, age, white clothing and head covering as faithfully "
+        "as possible. Do not make a portrait cutout, sticker, collage, framed panel or pasted-on "
+        "person. The woman must look physically present in the scene. Keep the natural landscape "
+        "clearly visible around her. No text, logos, watermark, temple, gurudwara, mosque, church, "
+        "Om symbol, diya or puja objects."
+    )
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+        "/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+    )
+    response = requests.post(
+        url,
+        headers={"Authorization": "Bearer " + CF_TOKEN},
+        files={
+            "prompt": (None, prompt),
+            "input_image_0": ("nature.jpg", landscape_buffer.getvalue(), "image/jpeg"),
+            "input_image_1": ("mata_reference.jpg", reference_bytes(reference_path), "image/jpeg"),
+            "width": (None, str(W)),
+            "height": (None, str(H)),
+        },
+        timeout=240,
+    )
+    print("Cloudflare FLUX.2 reference scene status:", response.status_code)
+    response.raise_for_status()
+    return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+
+
 if VTYPE == "long":
     import re
     import math
@@ -363,58 +415,6 @@ if VTYPE == "long":
         print("CREATED:", output)
     shutil.copy("shot1.jpg", "thumbnail.jpg")
     print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
-def cloudflare_natural_reference_scene(reference_path, nature_prompt):
-    """Use FLUX.2 Klein image editing to place the approved person into a new nature scene."""
-    if not CF_ACCOUNT or not CF_TOKEN:
-        raise RuntimeError("Cloudflare AI secrets are missing.")
-
-    # Cloudflare FLUX.2 Klein reference inputs must be smaller than 512x512.
-    def reference_bytes(path):
-        source = Image.open(path).convert("RGB")
-        source.thumbnail((480, 480), Image.LANCZOS)
-        buffer = BytesIO()
-        source.save(buffer, format="JPEG", quality=92)
-        return buffer.getvalue()
-
-    landscape = cloudflare_background(nature_prompt)
-    landscape.thumbnail((480, 480), Image.LANCZOS)
-    landscape_buffer = BytesIO()
-    landscape.save(landscape_buffer, format="JPEG", quality=90)
-
-    prompt = (
-        "Create one seamless, photorealistic vertical 9:16 cinematic photograph. "
-        "IMAGE 0 is the real nature location and must remain the overall environment: "
-        + nature_prompt + ". "
-        "IMAGE 1 is the identity reference for the woman. Place this same woman naturally "
-        "within the landscape, at a believable human scale and with realistic perspective, "
-        "lighting, shadows and contact with the environment. Preserve her recognizable face, "
-        "facial proportions, expression, age, white clothing and head covering as faithfully "
-        "as possible. Do not make a portrait cutout, sticker, collage, framed panel or pasted-on "
-        "person. The woman must look physically present in the scene. Keep the natural landscape "
-        "clearly visible around her. No text, logos, watermark, temple, gurudwara, mosque, church, "
-        "Om symbol, diya or puja objects."
-    )
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
-        "/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
-    )
-    response = requests.post(
-        url,
-        headers={"Authorization": "Bearer " + CF_TOKEN},
-        files={
-            "prompt": (None, prompt),
-            "input_image_0": ("nature.jpg", landscape_buffer.getvalue(), "image/jpeg"),
-            "input_image_1": ("mata_reference.jpg", reference_bytes(reference_path), "image/jpeg"),
-            "width": (None, str(W)),
-            "height": (None, str(H)),
-        },
-        timeout=240,
-    )
-    print("Cloudflare FLUX.2 reference scene status:", response.status_code)
-    response.raise_for_status()
-    return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
-
-
 else:
     selected_references = random.sample(mata_files, k=min(6, len(mata_files)))
     if len(selected_references) < 6:
