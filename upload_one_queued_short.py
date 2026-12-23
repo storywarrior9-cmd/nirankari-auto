@@ -158,9 +158,27 @@ def build_metadata(audio_info, search_terms, suggestions):
     if not ranked:
         raise RuntimeError("No topic-matching YouTube search phrases; keeping Short queued instead of using generic SEO.")
     search_phrases = [x[2] for x in ranked[:12]]
-    title = ideas[0]
+
+    # Make the title audio-led, but use a real topic-matching YouTube search
+    # phrase where it reads naturally. Never use the uploaded MP3 filename.
+    title = ideas[0].strip()
+    title_words = set(re.findall(r"[\\w]+", title.casefold(), flags=re.UNICODE))
+    best_query = ""
+    for overlap, views, phrase in ranked:
+        phrase_words = set(re.findall(r"[\\w]+", phrase.casefold(), flags=re.UNICODE))
+        # Require a meaningful match, not just a generic shared word.
+        if overlap >= 2 and len(phrase_words) >= 2:
+            best_query = phrase
+            break
+    if best_query:
+        query_words = set(re.findall(r"[\\w]+", best_query.casefold(), flags=re.UNICODE))
+        if not query_words.issubset(title_words):
+            candidate = title.rstrip(" |—-") + " | " + best_query
+            if len(candidate) <= 88:
+                title = candidate
     if "धन निरंकार जी" not in title:
-        title = title.rstrip(" |—-") + " | धन निरंकार जी"
+        suffix = " | धन निरंकार जी"
+        title = title[:100-len(suffix)].rstrip(" |—-") + suffix
     title = title[:100].rstrip(" |—-")
     if len(title) < 12:
         raise RuntimeError("Generated title is too short; refusing generic title.")
