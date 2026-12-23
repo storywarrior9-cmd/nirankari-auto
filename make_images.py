@@ -364,18 +364,46 @@ if VTYPE == "long":
     shutil.copy("shot1.jpg", "thumbnail.jpg")
     print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
 else:
-    random.shuffle(NATURE)
+    # Shorts must use the complete approved reference photo. Never remove the
+    # background or composite a portrait cutout onto an unrelated landscape.
+    def full_reference_frame(reference_path):
+        source = Image.open(reference_path).convert("RGB")
+        # Use a blurred, enlarged copy of the SAME photo as the edge fill, while
+        # keeping the complete original photo visible in the foreground.
+        scale = max(W / source.width, H / source.height)
+        bg_size = (max(W, int(source.width * scale)), max(H, int(source.height * scale)))
+        background = source.resize(bg_size, Image.LANCZOS)
+        left = (background.width - W) // 2
+        top = (background.height - H) // 2
+        background = background.crop((left, top, left + W, top + H))
+        background = background.filter(ImageFilter.GaussianBlur(radius=max(18, W // 35)))
+        background = ImageEnhance.Brightness(background).enhance(0.72)
+
+        foreground_scale = min(W / source.width, H / source.height)
+        foreground_size = (
+            max(1, int(source.width * foreground_scale)),
+            max(1, int(source.height * foreground_scale)),
+        )
+        foreground = source.resize(foreground_size, Image.LANCZOS)
+        x = (W - foreground.width) // 2
+        y = (H - foreground.height) // 2
+        background.paste(foreground, (x, y))
+        return background
+
     selected_references = random.sample(mata_files, k=min(6, len(mata_files)))
     if len(selected_references) < 6:
         raise SystemExit("At least six approved PNG references are required in reference_images/.")
-    for index, nature in enumerate(NATURE, start=1):
-        reference = selected_references[index - 1]
-        print("SHOT", index, nature)
-        print("REFERENCE TEST:", reference)
-        print("Using identity-preserving portrait cutout over a cinematic Cloudflare background.")
-        image = cloudflare_reference_scene(reference, nature)
+    for index, reference in enumerate(selected_references, start=1):
+        print("SHOT", index, "FULL APPROVED REFERENCE PHOTO — BACKGROUND PRESERVED")
+        print("REFERENCE:", reference)
+        image = full_reference_frame(reference)
         output = "shot" + str(index) + ".jpg"
-        image.save(output, "JPEG", quality=93)
-        print("CREATED:", output)
+        image.save(output, "JPEG", quality=95)
+        # Fail closed if the output is blank/near-black.
+        check = Image.open(output).convert("RGB")
+        extrema = check.resize((64, 64)).getextrema()
+        if all(channel[1] < 18 for channel in extrema):
+            raise SystemExit("Black-frame validation failed for " + output)
+        print("CREATED AND VALIDATED:", output)
     shutil.copy("shot1.jpg", "thumbnail.jpg")
-    print("All six visuals generated successfully.")
+    print("All six full-photo Short visuals generated and validated.")
