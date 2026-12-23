@@ -60,7 +60,7 @@ jobs:
               *) echo "Invalid path. Select an audio file inside incoming/."; exit 1 ;;
             esac
             test -f "$SELECTED_SONG" || { echo "Selected audio file not found: $SELECTED_SONG"; exit 1; }
-            printf '%s\\n' "$SELECTED_SONG" > /tmp/changed-incoming.txt
+            printf '%s\n' "$SELECTED_SONG" > /tmp/changed-incoming.txt
           fi
           echo "Audio files selected for this run:"
           cat /tmp/changed-incoming.txt
