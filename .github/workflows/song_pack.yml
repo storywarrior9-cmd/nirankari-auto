@@ -16,10 +16,10 @@ jobs:
   create-song-package:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout testing branch
+      - name: Checkout main branch
         uses: actions/checkout@v4
         with:
-          ref: testing-fix
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5
