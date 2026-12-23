@@ -3,7 +3,7 @@ name: Full Song to Public YouTube Shorts
 on:
   push:
     branches:
-      - testing-fix
+      - main
     paths:
       - "incoming/*.mp3"
       - "incoming/*.m4a"
