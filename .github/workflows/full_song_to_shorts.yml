@@ -22,7 +22,7 @@ jobs:
   make-and-queue-shorts:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout testing branch
+      - name: Checkout main upload commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -45,7 +45,7 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         run: |
-          git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- incoming/ > /tmp/changed-incoming.txt
+          git -c core.quotePath=false diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- incoming/ > /tmp/changed-incoming.txt
           echo "Changed incoming files:"
           cat /tmp/changed-incoming.txt
           {
@@ -67,7 +67,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python queue_shorts.py
 
-      # Publishing is intentionally separated from rendering while visual quality is being fixed.
       - name: Save generated files and upload link
         if: always()
         uses: actions/upload-artifact@v4
