@@ -10,10 +10,10 @@ jobs:
   split-song:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout testing branch
+      - name: Checkout main branch
         uses: actions/checkout@v4
         with:
-          ref: testing-fix
+          ref: main
 
       - name: Install audio tools
         run: |
