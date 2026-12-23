@@ -25,8 +25,8 @@ jobs:
       - name: Checkout testing branch
         uses: actions/checkout@v4
         with:
-          ref: testing-fix
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          fetch-depth: 1
 
       - name: Install FFmpeg and Python libraries
         run: |
