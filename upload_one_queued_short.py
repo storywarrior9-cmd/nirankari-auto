@@ -162,16 +162,16 @@ def build_metadata(audio_info, search_terms, suggestions):
     # Make the title audio-led, but use a real topic-matching YouTube search
     # phrase where it reads naturally. Never use the uploaded MP3 filename.
     title = ideas[0].strip()
-    title_words = set(re.findall(r"[\\w]+", title.casefold(), flags=re.UNICODE))
+    title_words = set(re.findall(r"[\w]+", title.casefold(), flags=re.UNICODE))
     best_query = ""
     for overlap, views, phrase in ranked:
-        phrase_words = set(re.findall(r"[\\w]+", phrase.casefold(), flags=re.UNICODE))
+        phrase_words = set(re.findall(r"[\w]+", phrase.casefold(), flags=re.UNICODE))
         # Require a meaningful match, not just a generic shared word.
         if overlap >= 2 and len(phrase_words) >= 2:
             best_query = phrase
             break
     if best_query:
-        query_words = set(re.findall(r"[\\w]+", best_query.casefold(), flags=re.UNICODE))
+        query_words = set(re.findall(r"[\w]+", best_query.casefold(), flags=re.UNICODE))
         if not query_words.issubset(title_words):
             candidate = title.rstrip(" |—-") + " | " + best_query
             if len(candidate) <= 88:
