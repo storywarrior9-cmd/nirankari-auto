@@ -2,7 +2,7 @@ name: Long Sakhi Automation
 
 on:
   schedule:
-    - cron: '30 12 * * 1,3,5'
+    - cron: '30 5 * * 1,3,5'
   workflow_dispatch:
 
 permissions:
