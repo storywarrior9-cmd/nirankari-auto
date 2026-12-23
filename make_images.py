@@ -31,6 +31,12 @@ NATURE = [
     "vibrant natural flower meadow, colorful wildflowers, soft morning dew, distant hills",
     "wide peaceful seashore at golden hour, gentle waves, warm glowing horizon",
     "open green countryside fields after rain, low morning fog, distant trees and soft sunlight",
+    "waterfall flowing over dark rocks into a clear forest pool, lush ferns and moss",
+    "terraced green hills after monsoon rain, drifting clouds and distant mountain ridges",
+    "quiet lakeside garden with willow trees, reflections on still water, soft morning light",
+    "golden wheat fields with a narrow country path, distant tree line and open sky",
+    "blooming orchard with pink and white flowers, sunlit branches and green grass",
+    "rocky mountain meadow with a winding stream, wild grasses and dramatic clouds",
 ]
 
 def decode_cloudflare_image(response):
