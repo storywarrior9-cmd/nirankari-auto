@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Publish one queued Short, using the channel's own YouTube Search analytics for relevant SEO."""
+"""Publish one queued Short with audio-aware Hindi SEO and strict metadata checks."""
 import os
 import pathlib
 import re
+import json
+import base64
 import subprocess
 import time
 from datetime import date, datetime, timedelta
@@ -13,27 +15,23 @@ import requests
 CID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
 CSEC = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
 REF = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
+GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ANALYTICS_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
+GEMINI_MODEL = "gemini-2.5-flash"
 
-# Only use search phrases that are clearly related to this devotional channel.
 RELEVANT_TERMS = (
-    "nirankari", "nirankरी", "निरंकारी", "निरंकार", "dhan nirankar",
-    "धन निरंकार", "bhajan", "भजन", "devotional", "भक्ति", "सत्संग",
-    "satsang", "hardev", "हरदेव", "mata ji", "माता जी", "सद्गुरु",
+    "nirankari", "निरंकारी", "निरंकार", "dhan nirankar", "धन निरंकार",
+    "bhajan", "भजन", "devotional", "भक्ति", "सत्संग", "satsang",
+    "mata ji", "माता जी", "सद्गुरु", "प्रेम", "शांति", "मेहर", "कृपा",
+    "गुरु", "परमात्मा", "निरंकार की याद"
 )
-
 
 def access_token():
     if not all([CID, CSEC, REF]):
         raise RuntimeError("YouTube OAuth secrets are missing.")
     response = requests.post(
         "https://oauth2.googleapis.com/token",
-        data={
-            "client_id": CID,
-            "client_secret": CSEC,
-            "refresh_token": REF,
-            "grant_type": "refresh_token",
-        },
+        data={"client_id": CID, "client_secret": CSEC, "refresh_token": REF, "grant_type": "refresh_token"},
         timeout=30,
     )
     response.raise_for_status()
@@ -42,218 +40,220 @@ def access_token():
         raise RuntimeError("Google did not return an access token.")
     return token
 
-
-def channel_search_terms(token, topic_seed=""):
-    """Return channel search terms and views from the last 28 complete days."""
+def channel_search_terms(token):
     end_date = date.today() - timedelta(days=1)
     start_date = end_date - timedelta(days=27)
     params = {
-        "ids": "channel==MINE",
-        "startDate": start_date.isoformat(),
-        "endDate": end_date.isoformat(),
-        "metrics": "views",
+        "ids": "channel==MINE", "startDate": start_date.isoformat(),
+        "endDate": end_date.isoformat(), "metrics": "views",
         "dimensions": "insightTrafficSourceDetail",
         "filters": "insightTrafficSourceType==YT_SEARCH",
-        "sort": "-views",
-        "maxResults": "25",
+        "sort": "-views", "maxResults": "50",
     }
-    last_error = None
-    for attempt in range(3):
-        try:
-            response = requests.get(
-                ANALYTICS_URL,
-                params=params,
-                headers={"Authorization": "Bearer " + token},
-                timeout=45,
-            )
-            response.raise_for_status()
-            report = response.json()
-            break
-        except Exception as exc:
-            last_error = exc
-            print(f"Analytics request attempt {attempt + 1}/3 failed: {exc}")
-            if attempt < 2:
-                time.sleep(8 * (attempt + 1))
-    else:
-        print("YouTube Search Analytics unavailable after retries; trying YouTube autocomplete:", last_error)
-        report = {}
-    columns = [column.get("name", "") for column in report.get("columnHeaders", [])]
+    response = requests.get(
+        ANALYTICS_URL, params=params,
+        headers={"Authorization": "Bearer " + token}, timeout=45,
+    )
+    response.raise_for_status()
+    report = response.json()
+    columns = [x.get("name", "") for x in report.get("columnHeaders", [])]
     terms = []
     for row in report.get("rows", []):
         item = dict(zip(columns, row))
         phrase = str(item.get("insightTrafficSourceDetail", "")).strip()
         views = int(item.get("views", 0) or 0)
-        if phrase and any(key.casefold() in phrase.casefold() for key in RELEVANT_TERMS):
-            terms.append((phrase, views))
-    # Add live YouTube search autocomplete suggestions for relevant channel phrases.
-    suggestions = []
-    for seed in (topic_seed, "निरंकारी भजन", "धन निरंकार जी", "Nirankari Bhajan"):
-        if not seed.strip():
+        if phrase and any(k.casefold() in phrase.casefold() for k in RELEVANT_TERMS):
+            terms.append({"phrase": phrase, "views": views, "source": "channel_analytics"})
+    return terms, start_date, end_date
+
+def youtube_suggestions(seeds):
+    found, seen = [], set()
+    for seed in seeds:
+        if not seed:
             continue
         try:
             response = requests.get(
                 "https://suggestqueries.google.com/complete/search",
-                params={"client": "firefox", "ds": "yt", "q": seed},
-                timeout=20,
+                params={"client": "firefox", "ds": "yt", "q": seed}, timeout=20,
             )
             response.raise_for_status()
-            suggestions.extend(str(x).strip() for x in response.json()[1] if str(x).strip())
+            for phrase in response.json()[1]:
+                phrase = " ".join(str(phrase).split()).strip()
+                if phrase and phrase.casefold() not in seen and any(k.casefold() in phrase.casefold() for k in RELEVANT_TERMS):
+                    found.append({"phrase": phrase, "views": 0, "source": "youtube_autocomplete"})
+                    seen.add(phrase.casefold())
         except Exception as exc:
-            print("YouTube autocomplete unavailable for", seed, exc)
-    existing = {phrase.casefold() for phrase, _ in terms}
-    for phrase in suggestions:
-        if phrase.casefold() not in existing and any(
-            key.casefold() in phrase.casefold() for key in RELEVANT_TERMS
-        ):
-            terms.append((phrase, 0))
-            existing.add(phrase.casefold())
-    return terms, start_date, end_date
+            print("YouTube autocomplete unavailable for", seed, str(exc)[:200])
+    return found
 
+def transcribe_and_understand_audio(video_path):
+    """Ask Gemini to understand the actual sung words/theme; never use the MP3 filename as the topic."""
+    if not GEMINI_KEY:
+        raise RuntimeError("GEMINI_API_KEY missing: refusing filename-based SEO.")
+    audio_path = pathlib.Path("/tmp/short_seo_audio.mp3")
+    subprocess.run([
+        "ffmpeg", "-y", "-i", str(video_path), "-vn", "-ac", "1", "-ar", "16000",
+        "-b:a", "96k", str(audio_path)
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    encoded = base64.b64encode(audio_path.read_bytes()).decode("ascii")
+    prompt = """
+इस ऑडियो में गाया गया हिंदी/भक्ति गीत ध्यान से सुनो। केवल वास्तविक ऑडियो के आधार पर उत्तर दो।
+गीत के मुख्य बोल/भाव, केंद्रीय विषय और दर्शक की खोज-नीयत पहचानो।
+फ़ाइल के नाम को विषय मत मानना। यदि कोई शब्द स्पष्ट नहीं है तो उसे गढ़ना मत।
+केवल वैध JSON लौटाओ, कोई Markdown नहीं:
+{
+ "transcript": "सुनाई देने वाले मुख्य बोल, अधिकतम 500 शब्द",
+ "theme": "गीत का वास्तविक केंद्रीय विषय एक वाक्य में",
+ "title_ideas": ["तीन छोटे, आकर्षक, सच्चे हिंदी शीर्षक"],
+ "keywords": ["विषय से जुड़े 12 से 18 हिंदी/अंग्रेज़ी खोज-शब्द"]
+}
+शीर्षक में झूठा दावा, clickbait या असंबंधित लोकप्रिय शब्द न जोड़ो।
+"""
+    response = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_KEY}",
+        json={"contents": [{"parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": "audio/mpeg", "data": encoded}},
+        ]}], "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
+        timeout=180,
+    )
+    response.raise_for_status()
+    parts = response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+    raw = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+    if not raw:
+        raise RuntimeError("Gemini returned no audio analysis.")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", raw, re.S)
+        if not match:
+            raise RuntimeError("Gemini audio analysis was not valid JSON.")
+        data = json.loads(match.group(0))
+    if not data.get("theme") or not data.get("title_ideas"):
+        raise RuntimeError("Gemini audio analysis is incomplete; keep Short queued.")
+    return data
 
-def clean_song_name(path):
-    name = re.sub(r"_short_?\d+$", "", path.stem, flags=re.IGNORECASE)
-    name = re.sub(r"_[0-9a-f]{8}$", "", name, flags=re.IGNORECASE)
-    name = re.sub(r"[_-]+", " ", name)
-    name = re.sub(r"\s+", " ", name).strip()
-    return name or "निरंकारी भजन"
+def clean_tag(value):
+    value = " ".join(str(value).split()).strip()
+    value = re.sub(r"[^\w\s]", " ", value, flags=re.UNICODE)
+    return " ".join(value.split()).strip(" _")
 
-
-def rank_terms_for_topic(terms, topic):
-    words = set(re.findall(r"[\w]+", topic.casefold(), flags=re.UNICODE))
-    def score(item):
-        phrase, views = item
-        phrase_words = set(re.findall(r"[\w]+", phrase.casefold(), flags=re.UNICODE))
-        return (len(words & phrase_words), views)
-    return sorted(terms, key=score, reverse=True)
-
-
-def build_metadata(path, terms):
-    song_name = clean_song_name(path)
-    terms = rank_terms_for_topic(terms, song_name)
-    if not terms:
-        raise RuntimeError("No relevant YouTube Search Analytics/autocomplete phrases; keep Short queued.")
-    # Rank actual channel Analytics terms first (views), then autocomplete suggestions.
-    best_phrase = terms[0][0] if rank_terms_for_topic(terms, song_name) and rank_terms_for_topic(terms, song_name)[0][0] else "निरंकारी भजन"
-    title_parts = [song_name]
-    if best_phrase.casefold() not in song_name.casefold():
-        title_parts.append(best_phrase)
-    title = " | ".join(part for part in title_parts if part)
+def build_metadata(audio_info, search_terms, suggestions):
+    theme = " ".join(str(audio_info.get("theme", "")).split()).strip()
+    transcript = " ".join(str(audio_info.get("transcript", "")).split()).strip()
+    ideas = [str(x).strip() for x in audio_info.get("title_ideas", []) if str(x).strip()]
+    if not theme or not ideas:
+        raise RuntimeError("No reliable topic/title from the actual song audio.")
+    # Only include search phrases that overlap with the actual song topic or its AI-derived keywords.
+    topic_text = " ".join([theme, transcript] + [str(x) for x in audio_info.get("keywords", [])]).casefold()
+    topic_words = set(re.findall(r"[\w]+", topic_text, flags=re.UNICODE))
+    ranked = []
+    for item in search_terms + suggestions:
+        phrase = item["phrase"]
+        words = set(re.findall(r"[\w]+", phrase.casefold(), flags=re.UNICODE))
+        overlap = len(words & topic_words)
+        if overlap:
+            ranked.append((overlap, int(item.get("views", 0)), phrase))
+    ranked.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    if not ranked:
+        raise RuntimeError("No topic-matching YouTube search phrases; keeping Short queued instead of using generic SEO.")
+    search_phrases = [x[2] for x in ranked[:12]]
+    title = ideas[0]
     if "धन निरंकार जी" not in title:
-        title += " | धन निरंकार जी"
-    title = title[:100].rstrip(" |")
+        title = title.rstrip(" |—-") + " | धन निरंकार जी"
+    title = title[:100].rstrip(" |—-")
+    if len(title) < 12:
+        raise RuntimeError("Generated title is too short; refusing generic title.")
 
     base_tags = [
-        "धन निरंकार जी", "निरंकारी भजन", "निरंकारी", "भक्ति भजन",
-        "सत्संग", "निरंकारी विचार", "Nirankari Bhajan",
-        "Dhan Nirankar Ji", "Nirankari Mission", "Shorts"
+        "धन निरंकार जी", "निरंकारी भजन", "निरंकारी गीत", "निरंकार की याद",
+        "निरंकारी सत्संग", "आध्यात्मिक भजन", "हिंदी भक्ति गीत",
+        "Nirankari Bhajan", "Dhan Nirankar Ji", "Nirankari Song",
+        "Sant Nirankari Mission", "Hindi Devotional Song", "Bhakti Song",
+        "Nirankar", "Spiritual Music", "YouTube Shorts"
     ]
-    final_tags = []
-    used_bytes = 0
-    seen_tags = set()
-    for raw_tag in base_tags + [phrase for phrase, _views in terms]:
-        # YouTube rejects malformed tag values. Keep only letters, digits and
-        # spaces (including Devanagari), then enforce the aggregate UTF-8 limit.
-        tag = " ".join(str(raw_tag).split()).strip()
-        tag = re.sub(r"[^\w\s]", " ", tag, flags=re.UNICODE)
-        tag = " ".join(tag.split()).strip(" _")
-        folded = tag.casefold()
-        if not tag or len(tag) > 100 or folded in seen_tags:
+    candidates = base_tags + [str(x) for x in audio_info.get("keywords", [])] + search_phrases
+    tags, seen = [], set()
+    char_count = 0
+    for raw in candidates:
+        tag = clean_tag(raw)
+        if not tag or len(tag) > 100 or tag.casefold() in seen:
             continue
-        extra_bytes = len(tag.encode("utf-8")) + (1 if final_tags else 0)
-        if used_bytes + extra_bytes <= 450 and len(final_tags) < 30:
-            final_tags.append(tag)
-            seen_tags.add(folded)
-            used_bytes += extra_bytes
-    if not final_tags:
-        raise RuntimeError("SEO tag sanitization produced no valid YouTube tags; keep Short queued.")
+        extra = len(tag) + (1 if tags else 0)
+        # Keep a useful, substantial tag set while respecting YouTube's 500-character aggregate limit.
+        if char_count + extra <= 450 and len(tags) < 30:
+            tags.append(tag)
+            seen.add(tag.casefold())
+            char_count += extra
+    if char_count < 380:
+        raise RuntimeError(f"Relevant SEO tags total only {char_count} characters; refusing thin metadata.")
+    if char_count > 500:
+        raise RuntimeError(f"SEO tag character limit exceeded: {char_count}.")
 
-    keyword_line = " • ".join(phrase for phrase, _views in terms[:8])
-    description_lines = [
+    keyword_line = " • ".join(search_phrases[:8])
+    description = "\n".join([
         title,
         "",
-        "धन निरंकार जी 🙏",
+        "🙏 धन निरंकार जी 🙏",
         "",
-        f"{song_name} — निरंकारी भक्ति-भाव से जुड़ी एक मधुर प्रस्तुति।",
-        "इस भजन के माध्यम से निरंकार की याद, प्रेम, विनम्रता और सकारात्मकता का संदेश साझा किया गया है।",
+        "🎵 इस प्रस्तुति के बारे में",
+        theme,
         "",
-        "भजन सुनें, मनन करें और अच्छा लगे तो परिवार व संगत के साथ साझा करें।",
-        "ऐसे ही निरंकारी भजन और आध्यात्मिक प्रस्तुतियों के लिए चैनल से जुड़े रहें।",
+        "🎧 गीत के मुख्य भाव",
+        transcript[:1100] if transcript else theme,
+        "",
+        "✨ इस भजन का संदेश",
+        "निरंकार की याद, प्रेम, विनम्रता और सकारात्मक सोच को अपने जीवन में अपनाने की प्रेरणा।",
+        "",
+        "💬 आपको इस गीत की कौन-सी पंक्ति या भावना सबसे अच्छी लगी? कमेंट में जरूर बताएं।",
+        "❤️ अच्छा लगे तो लाइक करें और परिवार व साध संगत के साथ साझा करें।",
+        "🔔 ऐसे ही मौलिक निरंकारी भजनों और आध्यात्मिक प्रस्तुतियों के लिए चैनल से जुड़ें।",
+        "",
+        "🔎 संबंधित खोज शब्द",
+        keyword_line,
         "",
         "धन निरंकार जी।",
         "",
-        "#धननिरंकारजी #निरंकारीभजन #भक्ति #सत्संग #Shorts"
-    ]
-    if keyword_line:
-        description_lines.extend(["", "संबंधित खोज शब्द: " + keyword_line])
-    return title, "\n".join(description_lines), final_tags
+        "#धननिरंकारजी #निरंकारीभजन #निरंकारीगीत #भक्तिगीत #आध्यात्मिकसंगीत #Shorts"
+    ])
+    if len(description) < 700:
+        raise RuntimeError("Description is unexpectedly short; refusing incomplete metadata.")
+    return title, description[:4900], tags, char_count
 
-def upload(path, token, terms):
-    title, description, tags = build_metadata(path, terms)
-    headers = {
-        "Authorization": "Bearer " + token,
-        "Content-Type": "application/json",
-    }
-    # Upload in advance and let YouTube publish at 07:00 IST.
-    # This removes the exact publishing minute from GitHub Actions uptime.
+def upload(path, token, metadata_values):
+    title, description, tags, tag_chars = metadata_values
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
     india = ZoneInfo("Asia/Kolkata")
     now = datetime.now(india)
     publish_at = now.replace(hour=7, minute=0, second=0, microsecond=0)
     if publish_at <= now + timedelta(minutes=30):
         publish_at += timedelta(days=1)
     publish_at_iso = publish_at.isoformat()
-    print("SHORT WILL BE SCHEDULED FOR:", publish_at_iso)
     metadata = {
-        "snippet": {
-            "title": title,
-            "description": description,
-            "categoryId": "10",
-            "tags": tags,
-        },
+        "snippet": {"title": title, "description": description, "categoryId": "10", "tags": tags},
         "status": {
-            "privacyStatus": "private",
-            "publishAt": publish_at_iso,
-            "selfDeclaredMadeForKids": False,
-            # AI-generated devotional audio and visuals; disclose in YouTube Studio.
-            "containsSyntheticMedia": True,
+            "privacyStatus": "private", "publishAt": publish_at_iso,
+            "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True,
         },
     }
     init = requests.post(
         "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
-        headers=headers,
-        json=metadata,
-        timeout=30,
+        headers=headers, json=metadata, timeout=30,
     )
     if not init.ok:
-        print("YOUTUBE UPLOAD INIT FAILED:", init.status_code)
-        print("YOUTUBE API ERROR BODY:", init.text[:4000])
-        try:
-            error_data = init.json().get("error", {})
-            print("YOUTUBE API ERROR REASON:", [
-                item.get("reason", "") for item in error_data.get("errors", [])
-            ])
-        except Exception:
-            pass
-        raise RuntimeError(
-            f"YouTube rejected Short upload initialization ({init.status_code}); "
-            "the queued MP4 is being kept for retry."
-        )
+        raise RuntimeError(f"YouTube upload initialization failed ({init.status_code}): {init.text[:1500]}")
     location = init.headers.get("Location")
     if not location:
         raise RuntimeError("YouTube did not return a resumable upload URL.")
     with path.open("rb") as video_file:
-        result = requests.put(
-            location,
-            data=video_file,
-            headers={"Content-Type": "video/mp4"},
-            timeout=600,
-        )
+        result = requests.put(location, data=video_file, headers={"Content-Type": "video/mp4"}, timeout=600)
     result.raise_for_status()
     video_id = result.json()["id"]
     print("SCHEDULED VIDEO:", "https://youtu.be/" + video_id, "PUBLISH AT:", publish_at_iso)
     print("SEO TITLE:", title)
-    print("SEO TAGS:", ", ".join(tags))
+    print("SEO TAG COUNT:", len(tags), "SEO TAG CHARACTERS:", tag_chars)
+    print("SEO DESCRIPTION CHARACTERS:", len(description))
     return video_id
-
 
 queue = pathlib.Path("shorts_queue")
 queue.mkdir(exist_ok=True)
@@ -268,36 +268,22 @@ if not videos:
 
 selected = videos[0]
 token = access_token()
-search_terms, start_date, end_date = channel_search_terms(token, clean_song_name(selected))
-if not search_terms:
-    raise SystemExit(
-        f"No relevant YouTube Search Analytics terms found for {start_date} to {end_date}. "
-        "Short remains queued; refusing to publish with generic SEO."
-    )
-print(f"Loaded {len(search_terms)} relevant channel search terms ({start_date} to {end_date}).")
-for phrase, views in search_terms[:15]:
-    print(f"ANALYTICS SEARCH TERM: {phrase} | views={views}")
-
-video_id = upload(selected, token, search_terms)
+analytics_terms, start_date, end_date = channel_search_terms(token)
+audio_info = transcribe_and_understand_audio(selected)
+suggestions = youtube_suggestions([audio_info.get("theme", "")] + audio_info.get("keywords", [])[:4])
+metadata_values = build_metadata(audio_info, analytics_terms, suggestions)
+print("AUDIO THEME:", audio_info["theme"])
+print(f"ANALYTICS SEARCH TERMS: {len(analytics_terms)} ({start_date} to {end_date})")
+print("SEO METADATA READY; tags characters:", metadata_values[3])
+video_id = upload(selected, token, metadata_values)
 selected.unlink()
 if priority_file.exists():
-    remaining_priority = [name for name in priority_file.read_text(encoding="utf-8").splitlines() if name != selected.name]
-    priority_file.write_text("\n".join(remaining_priority) + ("\n" if remaining_priority else ""), encoding="utf-8")
-pathlib.Path("uploaded_video_links.txt").write_text(
-    f"https://youtu.be/{video_id}\n", encoding="utf-8"
-)
+    remaining = [name for name in priority_file.read_text(encoding="utf-8").splitlines() if name != selected.name]
+    priority_file.write_text("\n".join(remaining) + ("\n" if remaining else ""), encoding="utf-8")
+pathlib.Path("uploaded_video_links.txt").write_text(f"https://youtu.be/{video_id}\n", encoding="utf-8")
 subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
-subprocess.run(
-    ["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"],
-    check=True,
-)
-subprocess.run(
-    ["git", "add", "-A", "shorts_queue", "queue_priority.txt", "uploaded_video_links.txt"],
-    check=True,
-)
-subprocess.run(
-    ["git", "commit", "-m", f"Publish queued Short {selected.name}"],
-    check=True,
-)
+subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
+subprocess.run(["git", "add", "-A", "shorts_queue", "queue_priority.txt", "uploaded_video_links.txt"], check=True)
+subprocess.run(["git", "commit", "-m", f"Publish queued Short {selected.name}"], check=True)
 subprocess.run(["git", "push", "origin", "HEAD:testing-fix"], check=True)
 print("Queue remaining:", len(list(queue.glob("*.mp4"))))
