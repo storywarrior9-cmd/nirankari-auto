@@ -450,19 +450,64 @@ if VTYPE == "long":
     shutil.copy("shot1.jpg", "thumbnail.jpg")
     print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
 else:
-    selected_references = random.sample(mata_files, k=min(6, len(mata_files)))
-    if len(selected_references) < 6:
-        raise SystemExit("At least six approved PNG references are required in reference_images/.")
-    for index, (reference, nature) in enumerate(zip(selected_references, random.sample(NATURE, 6)), start=1):
-        print("SHOT", index, "NATURE BACKGROUND:", nature)
-        print("APPROVED IDENTITY REFERENCE:", reference)
-        image = cloudflare_natural_reference_scene(reference, nature)
+    # One approved Mata Ji photo per Short. Generate only clean nature
+    # backgrounds with AI, then composite the original cutout over each one.
+    # The same source photo is used throughout this Short; the next Short
+    # advances to the next approved reference in a deterministic cycle.
+    from rembg import remove, new_session
+    scene_count = int(os.environ.get("SHORT_SCENE_COUNT", "6"))
+    reference_index = int(os.environ.get("SHORT_REFERENCE_INDEX", "0")) % len(mata_files)
+    reference_path = mata_files[reference_index]
+    print("ONE APPROVED REFERENCE FOR THIS SHORT:", reference_path)
+    print("SCENES REQUIRED FOR THIS SHORT:", scene_count)
+
+    session = new_session("u2net")
+    source = Image.open(reference_path).convert("RGBA")
+    cutout = remove(source, session=session).convert("RGBA")
+    bbox = cutout.getbbox()
+    if not bbox:
+        raise SystemExit("Background removal returned an empty Mata Ji cutout.")
+    cutout = cutout.crop(bbox)
+
+    # Keep original pixels and face intact: AI never redraws the person.
+    target_h = int(H * 0.86)
+    target_w = int(cutout.width * target_h / cutout.height)
+    if target_w > int(W * 0.94):
+        target_w = int(W * 0.94)
+        target_h = int(cutout.height * target_w / cutout.width)
+    cutout = cutout.resize((target_w, target_h), Image.LANCZOS)
+    alpha = cutout.getchannel("A")
+    # Slightly soften only the alpha edge; never blur the face or source pixels.
+    alpha = alpha.filter(ImageFilter.GaussianBlur(radius=max(0.6, W * 0.0008)))
+    cutout.putalpha(alpha)
+
+    chosen_nature = [NATURE[i % len(NATURE)] for i in range(scene_count)]
+    # Rotate the landscape order between Shorts so successive clips do not
+    # begin with the same background sequence.
+    shift = reference_index % len(chosen_nature)
+    chosen_nature = chosen_nature[shift:] + chosen_nature[:shift]
+
+    for index, nature in enumerate(chosen_nature, start=1):
+        print("SHORT SCENE", index, "BACKGROUND:", nature)
+        background = cloudflare_background(nature).convert("RGBA")
+        # Subject stands at the bottom with consistent scale/position in all
+        # scenes, while the generated landscape changes behind her.
+        x = (W - target_w) // 2
+        y = H - target_h
+        # A subtle grounding shadow sits behind the untouched original cutout.
+        shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(max(8, int(W * 0.018))))
+        shadow = Image.new("RGBA", cutout.size, (8, 12, 20, 0))
+        shadow.putalpha(shadow_alpha.point(lambda value: int(value * 0.38)))
+        background.alpha_composite(shadow, (x + 4, y + 12))
+        background.alpha_composite(cutout, (x, y))
+
         output = "shot" + str(index) + ".jpg"
-        image.save(output, "JPEG", quality=95)
+        background.convert("RGB").save(output, "JPEG", quality=95)
         check = Image.open(output).convert("RGB")
+        if check.size != (W, H):
+            raise SystemExit("Incorrect image dimensions for " + output)
         extrema = check.resize((64, 64)).getextrema()
         if all(channel[1] < 18 for channel in extrema):
             raise SystemExit("Black-frame validation failed for " + output)
         print("CREATED AND VALIDATED:", output)
-    shutil.copy("shot1.jpg", "thumbnail.jpg")
-    print("All six AI-integrated nature scenes generated and validated.")
+    print("Created", scene_count, "background scenes using one unchanged approved Mata Ji photo.")
