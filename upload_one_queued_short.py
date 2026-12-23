@@ -176,9 +176,16 @@ def build_metadata(audio_info, search_terms, suggestions):
             candidate = title.rstrip(" |—-") + " | " + best_query
             if len(candidate) <= 88:
                 title = candidate
+    # Always include a current-year Nirankari search phrase in every Short title.
+    # This is a devotional bhajan upload, so use the exact searchable phrase.
+    seo_phrase = "Nirankari Bhajan 2026"
+    fixed_suffix = " | " + seo_phrase
+    dhan_suffix = " | धन निरंकार जी"
     if "धन निरंकार जी" not in title:
-        suffix = " | धन निरंकार जी"
-        title = title[:100-len(suffix)].rstrip(" |—-") + suffix
+        room = 100 - len(fixed_suffix) - len(dhan_suffix)
+        title = title[:room].rstrip(" |—-") + dhan_suffix
+    if seo_phrase.casefold() not in title.casefold():
+        title = title[:100-len(fixed_suffix)].rstrip(" |—-") + fixed_suffix
     title = title[:100].rstrip(" |—-")
     if len(title) < 12:
         raise RuntimeError("Generated title is too short; refusing generic title.")
