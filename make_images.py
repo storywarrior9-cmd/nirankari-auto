@@ -69,8 +69,8 @@ def cloudflare_background(nature_prompt):
     response.raise_for_status()
     return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
 
-def cloudflare_story_scene(scene_prompt):
-    """Generate story-specific visuals with the exact Cloudflare REST body each model requires."""
+def cloudflare_story_scene(scene_prompt, reference_path=None):
+    """Generate story scenes; use the owner's approved photo when Mata Ji is in the shot."""
     if not CF_ACCOUNT or not CF_TOKEN:
         raise RuntimeError("Cloudflare AI secrets are missing.")
     prompt = (
@@ -81,6 +81,34 @@ def cloudflare_story_scene(scene_prompt):
         "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
         "Scene: " + scene_prompt
     )
+    if reference_path:
+        # FLUX.2 Klein accepts reference images smaller than 512x512.
+        reference = Image.open(reference_path).convert("RGB")
+        reference.thumbnail((480, 480), Image.LANCZOS)
+        buffer = BytesIO()
+        reference.save(buffer, format="JPEG", quality=92)
+        prompt += (
+            " IMAGE 0 is the approved identity reference for Satguru Mata Ji. "
+            "Depict this same person naturally in the described scene. Preserve her recognizable "
+            "face, facial proportions, age, white clothing and head covering as faithfully as possible. "
+            "She must look physically present with correct perspective and natural scene lighting; "
+            "never use a pasted cutout, sticker, collage or portrait panel."
+        )
+        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+        response = requests.post(
+            url,
+            headers={"Authorization": "Bearer " + CF_TOKEN},
+            files={
+                "prompt": (None, prompt),
+                "input_image_0": ("mata_reference.jpg", buffer.getvalue(), "image/jpeg"),
+                "width": (None, str(W)),
+                "height": (None, str(H)),
+            },
+            timeout=240,
+        )
+        print("Cloudflare FLUX.2 Mata Ji reference scene status:", response.status_code)
+        response.raise_for_status()
+        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
     # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
     models = (
         "@cf/black-forest-labs/flux-1-schnell",
@@ -310,8 +338,9 @@ if VTYPE == "long":
         "Avoid repeating the same composition. Use varied cinematic shot types: wide, medium, close-up, "
         "over-the-shoulder, environment details and meaningful actions. Keep all recurring characters "
         "visually consistent: repeat their same age, face, clothing, hairstyle and appearance in every "
-        "prompt. The supplied reference woman must retain the same identity, face and white head covering "
-        "whenever she appears. Realistic Indian settings, natural human gestures, cinematic 16:9. "
+        "prompt. Whenever Satguru Mata Ji appears in a scene, include the exact marker [MATA_JI] in that numbered prompt. "
+        "For those marked scenes, the approved reference photo will be supplied to the image model. "
+        "Realistic Indian settings, natural human gestures, cinematic 16:9. "
         "No text, logos, watermarks, temple, mandir, gurudwara, mosque or church. Do not invent "
         "historical facts or depict the story as an actual documented event. Story:\n" + script
     )
@@ -407,7 +436,12 @@ if VTYPE == "long":
     for index, prompt in enumerate(prompts, start=1):
         print("LONG STORY SCENE", index, prompt[:180])
         try:
-            image = cloudflare_story_scene(prompt)
+            has_mata_ji = "[MATA_JI]" in prompt
+            scene_prompt_clean = prompt.replace("[MATA_JI]", "").strip()
+            approved_reference = random.choice(mata_files) if has_mata_ji else None
+            if has_mata_ji:
+                print("MATA JI APPROVED REFERENCE:", approved_reference)
+            image = cloudflare_story_scene(scene_prompt_clean, approved_reference)
         except Exception as exc:
             raise SystemExit("Cloudflare story image failed for scene " + str(index) + ": " + str(exc))
         output = "shot" + str(index) + ".jpg"
