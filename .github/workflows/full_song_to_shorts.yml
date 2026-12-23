@@ -10,6 +10,12 @@ on:
       - "incoming/*.wav"
       - "incoming/*.aac"
   workflow_dispatch:
+    inputs:
+      song_file:
+        description: "Incoming audio file to process (must be inside incoming/)"
+        required: true
+        type: string
+        default: "incoming/HeartMuLaCOM_मेरी माता जी.mp3"
 
 permissions:
   contents: write
@@ -40,14 +46,25 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests Pillow numpy soundfile
 
-      - name: Identify only newly added or modified incoming songs
+      - name: Identify only newly added or selected incoming song
         id: changed-songs
-        if: github.event_name == 'push'
         shell: bash
+        env:
+          SELECTED_SONG: ${{ inputs.song_file }}
         run: |
-          git -c core.quotePath=false diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- incoming/ > /tmp/changed-incoming.txt
-          echo "Changed incoming files:"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            git -c core.quotePath=false diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- incoming/ > /tmp/changed-incoming.txt
+          else
+            case "$SELECTED_SONG" in
+              incoming/*.mp3|incoming/*.m4a|incoming/*.wav|incoming/*.aac) ;;
+              *) echo "Invalid path. Select an audio file inside incoming/."; exit 1 ;;
+            esac
+            test -f "$SELECTED_SONG" || { echo "Selected audio file not found: $SELECTED_SONG"; exit 1; }
+            printf '%s\\n' "$SELECTED_SONG" > /tmp/changed-incoming.txt
+          fi
+          echo "Audio files selected for this run:"
           cat /tmp/changed-incoming.txt
+          test -s /tmp/changed-incoming.txt || { echo "No changed incoming audio found."; exit 1; }
           {
             echo "NEW_SONG_FILES<<EOF"
             cat /tmp/changed-incoming.txt
