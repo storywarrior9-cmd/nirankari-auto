@@ -1,6 +1,8 @@
 import os, re, requests
 
 API = os.environ.get("GEMINI_API_KEY", "").strip()
+CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 print("TYPE:", VTYPE)
 
@@ -30,18 +32,76 @@ def saaf_karo(text):
     return text.strip()
 
 def gemini_call(prompt):
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + API
+    if not API:
+        print("GEMINI_API_KEY missing.")
+        return ""
     data = {"contents": [{"parts": [{"text": prompt}]}]}
-    for i in range(3):
-        try:
-            r = requests.post(url, json=data, timeout=60)
-            print("GEMINI STATUS:", r.status_code)
-            if r.status_code == 200:
-                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            else:
-                print(r.text[:500])
-        except Exception as e:
-            print("GEMINI FAIL:", e)
+    # Use current supported models; retry temporary capacity errors with backoff.
+    models = ["gemini-3.1-flash-lite"]
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
+        for attempt in range(4):
+            try:
+                r = requests.post(url, json=data, timeout=120)
+                print("GEMINI MODEL:", model, "STATUS:", r.status_code)
+                if r.status_code == 200:
+                    parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    generated = "\n".join(p.get("text", "") for p in parts if p.get("text"))
+                    if generated.strip():
+                        return generated
+                    print("Gemini returned no text; trying next attempt/model.")
+                else:
+                    print(r.text[:500])
+                    if r.status_code not in (429, 500, 502, 503, 504):
+                        break
+            except Exception as e:
+                print("GEMINI FAIL:", model, e)
+            if attempt < 3:
+                wait = min(10 * (2 ** attempt), 60)
+                print("Retrying after", wait, "seconds...")
+                import time
+                time.sleep(wait)
+    # Gemini may be unavailable. Fall back across independent Cloudflare text models.
+    if VTYPE == "long" and CF_ACCOUNT and CF_TOKEN:
+        cloudflare_models = [
+            "@cf/google/gemma-4-26b-a4b-it",
+            "@cf/qwen/qwen3.8-27b",
+        ]
+        for cf_model in cloudflare_models:
+            print("Trying Cloudflare text model:", cf_model)
+            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
+            cf_payload = {
+                "messages": [
+                    {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
+                    {"role": "user", "content": prompt}
+                ],
+                "max_tokens": 6000,
+                "temperature": 0.7
+            }
+            for attempt in range(3):
+                try:
+                    response = requests.post(
+                        cf_url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json=cf_payload,
+                        timeout=180
+                    )
+                    print("CLOUDFLARE TEXT MODEL:", cf_model, "STATUS:", response.status_code)
+                    if response.status_code == 200:
+                        result = response.json().get("result", {})
+                        generated = result.get("response", "")
+                        if generated.strip():
+                            return generated
+                        print("Cloudflare text response was empty:", str(result)[:400])
+                    else:
+                        print(response.text[:500])
+                        if response.status_code not in (429, 500, 502, 503, 504):
+                            break
+                except Exception as exc:
+                    print("CLOUDFLARE TEXT ERROR:", cf_model, exc)
+                if attempt < 2:
+                    import time
+                    time.sleep(15 * (attempt + 1))
     return ""
 
 BASE_RULE = """
@@ -56,15 +116,18 @@ TUM SIRF SHUDDH HINDI DEVNAGARI ME LIKHOGE.
 
 if VTYPE == "long":
     PROMPT = BASE_RULE + """
-    Ek Nirankari Sakhi ki script banao, jo bolne ke liye ho.
-    - Title: 1 line, chhota, viral, Devanagari me. Jaise: धन निरंकार जी | इस साखी को सुनकर मन शांत हो जाएगा
-    - Script: 1200 se 1500 shabd, 3 bhag me: shuruaat me hook, beech me sakhi, ant me sandesh.
-    - Bhasha bahut saral, prem bhari, slow bolne layak.
+    Ek original Nirankari Sakhi likho, kam se kam 1400-1600 Hindi shabd. 4-5 minute se lambi natural narration ke liye vistaar se likho.
+    - Script ki pehli line bilkul yehi honi chahiye: साध संगत जी, प्यार से कहना धन निरंकार जी।
+    - Is pehli line se pehle title ya koi aur text script me nahi aana chahiye.
+    - 3 bhaag: dilchasp lekin maryadit shuruaat, kahani ke natural scene aur samvaad, ant me saral jeevan-sandesh.
+    - Bhasha saral, prem bhari, dheemi narration ke liye natural.
+    - Koi jhootha itihaas, kisi vyakti ka banaya hua quote, ya Mission ka official daava mat karna.
     - Ant me likhna: धन निरंकार जी
-    Format aise dena:
-    TITLE: [title yahan]
+    - Title kahani ke asli vishay par ho; clickbait ya jhootha wada nahi.
+    Format:
+    TITLE: ...
     SCRIPT:
-    [script yahan]
+    ...
     """
 else:
     PROMPT = BASE_RULE + """
@@ -85,7 +148,7 @@ print("GEMINI RAW:", out[:500])
 
 if not out:
     if VTYPE == "long":
-        out = "TITLE: धन निरंकार जी | सच्ची साखी सुनकर मन शांत हो जाएगा\nSCRIPT:\nसाध संगत जी, धन निरंकार जी। आज की साखी बहुत प्यारी है। एक भक्त ने प्रेम से सतगुरु को याद किया, तो उसका जीवन बदल गया। प्रेम ही सबसे बड़ी भक्ति है। धन निरंकार जी।"
+        raise SystemExit("Neither Gemini nor Cloudflare Workers AI generated the Long Sakhi. Refusing to publish a fallback.")
     else:
         out = "TITLE: धन निरंकार जी | मन को शांति देने वाला गीत\nSCRIPT:\nधन निरंकार जी, धन निरंकार जी,\nमन में बस जाए तेरा नाम।\nप्रेम से जो तुझे पुकारे,\nमिल जाए उसको सुख धाम।\nधन निरंकार जी।"
 
@@ -100,6 +163,54 @@ if m2:
 
 title = saaf_karo(title)
 script = saaf_karo(script)
+if VTYPE == "long":
+    opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
+
+    def normalize_long_script(raw_text):
+        cleaned = saaf_karo(raw_text)
+        cleaned = re.sub(r"^साध\s+संगत\s+जी[,.।\s]*", "", cleaned)
+        # The model sometimes repeats the second half of the greeting immediately
+        # after the required opening. Remove that duplicate only at the start.
+        cleaned = re.sub(
+            r"^(?:प्यार\s+से\s+कहना\s+)?धन\s+निरंकार\s+जी[,.।!\s]*",
+            "",
+            cleaned,
+            count=1,
+        )
+        cleaned = re.sub(
+            r"^प्यार\s+से\s+कहना\s+धन\s+निरंकार\s+जी[,.।!\s]*",
+            "",
+            cleaned,
+            count=1,
+        )
+        return opening + "\n\n" + cleaned
+
+    script = normalize_long_script(script)
+    word_count = len(script.split())
+
+    # Ask the model to expand a short first draft instead of failing the whole run.
+    for expansion_attempt in range(1, 4):
+        if word_count >= 1000:
+            break
+        print(f"Long Sakhi is {word_count} words; requesting expansion {expansion_attempt}/3.")
+        expansion_prompt = BASE_RULE + f"""
+        Neeche di gayi original sakhi ko 1400 se 1600 Hindi shabdon tak swabhavik roop se vistaar do.
+        Maujooda kahani, patra, ghatnayein aur seekh wahi rakho. Bevajah dohrav mat karo.
+        Kahani ke drishya, prakritik samvaad, bhavna aur jeevan-sandesh ko aur gehra karo.
+        Shuruaat bilkul is line se karo: साध संगत जी, प्यार से कहना धन निरंकार जी।
+        Ant me likho: धन निरंकार जी
+        Sirf poori SCRIPT do, TITLE ya koi vyakhya nahi.
+        Vartaman script:
+        {script}
+        """
+        expanded = gemini_call(expansion_prompt)
+        if expanded.strip():
+            script = normalize_long_script(expanded)
+            word_count = len(script.split())
+
+    if word_count < 1000:
+        raise SystemExit(f"Long Sakhi still too short after 3 expansion attempts ({word_count} words); refusing to render.")
+    print("LONG SCRIPT WORD COUNT:", word_count)
 
 print("FINAL TITLE:", title)
 print("FINAL SCRIPT:", script[:300])

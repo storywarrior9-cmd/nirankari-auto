@@ -1,116 +1,468 @@
-import os, glob, requests, base64, random
-from PIL import Image
+import os
+import glob
+import base64
+import random
+import shutil
 from io import BytesIO
 
+import requests
+from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
+
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
-print("TYPE:", VTYPE)
-
 API = os.environ.get("GEMINI_API_KEY", "").strip()
+CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
-mata_files = sorted(glob.glob("mata*.png"))
-print("MATA FILES:", mata_files)
+# Load only the owner's ten approved reference images from the dedicated folder.
+# Select six distinct references per generated Short so the batch varies while
+# every source image remains available for future runs.
+REFERENCE_DIR = "reference_images"
+mata_files = sorted(glob.glob(os.path.join(REFERENCE_DIR, "*.png")))
 if not mata_files:
-    mata_files = glob.glob("Satguru*.png")
+    raise SystemExit("Approved references missing: add PNG files to reference_images/.")
+print("APPROVED REFERENCE IMAGES:", ", ".join(mata_files))
 
-if VTYPE == "long":
-    W, H = 1280, 720
-else:
-    W, H = 1080, 1920
+W, H = (1280, 720) if VTYPE == "long" else (1080, 1920)
 
-# 6 alag nature - har shot me alag jagah
 NATURE = [
-    "in front of beautiful Himalaya mountains at sunrise, soft morning light, clouds below",
-    "beside a calm river flowing through green valley, morning light, peaceful",
-    "in a dense green forest with sunlight rays coming through trees, peaceful",
-    "in a beautiful flower garden with roses and lotus, colorful flowers around",
-    "in front of golden sunset over sea beach, calm waves, orange sky",
-    "in green fields with light fog in morning, peaceful village nature",
+    "Himalayan mountain valley at sunrise, layered blue peaks, soft golden rays, light clouds",
+    "quiet river winding through lush green valley, distant hills, fresh morning mist",
+    "deep green forest clearing with sunbeams filtering through tall trees, peaceful atmosphere",
+    "vibrant natural flower meadow, colorful wildflowers, soft morning dew, distant hills",
+    "wide peaceful seashore at golden hour, gentle waves, warm glowing horizon",
+    "open green countryside fields after rain, low morning fog, distant trees and soft sunlight",
 ]
 
-def gemini_image(mata_file, nature_prompt):
+def decode_cloudflare_image(response):
+    content_type = response.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        payload = response.json()
+        if payload.get("success") is False:
+            raise RuntimeError(str(payload.get("errors", payload))[:400])
+        result = payload.get("result", {})
+        encoded = result.get("image") or result.get("output")
+        if isinstance(encoded, list):
+            encoded = encoded[0] if encoded else None
+        if not encoded:
+            raise RuntimeError("Cloudflare response did not contain an image.")
+        return Image.open(BytesIO(base64.b64decode(encoded))).convert("RGB")
+    return Image.open(BytesIO(response.content)).convert("RGB")
+
+def cloudflare_background(nature_prompt):
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
+    prompt = (
+        "Photorealistic cinematic nature landscape background only, no people, no human, "
+        "no statues, no buildings, no religious structures, no text, no watermark. "
+        + nature_prompt
+    )
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+        "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    )
+    response = requests.post(
+        url,
+        headers={"Authorization": "Bearer " + CF_TOKEN},
+        json={"prompt": prompt},
+        timeout=90,
+    )
+    response.raise_for_status()
+    return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+
+def cloudflare_story_scene(scene_prompt, reference_path=None):
+    """Generate story scenes; use the owner's approved photo when Mata Ji is in the shot."""
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
+    prompt = (
+        "Photorealistic cinematic Indian devotional story scene, widescreen 16:9 composition. "
+        "Create a complete realistic scene with natural human anatomy, believable Indian faces, "
+        "natural gestures, cinematic lighting and detailed real-world surroundings. "
+        "Keep recurring characters visually consistent by following the supplied character descriptions. "
+        "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
+        "Scene: " + scene_prompt
+    )
+    if reference_path:
+        # FLUX.2 Klein accepts reference images smaller than 512x512.
+        reference = Image.open(reference_path).convert("RGB")
+        reference.thumbnail((480, 480), Image.LANCZOS)
+        buffer = BytesIO()
+        reference.save(buffer, format="JPEG", quality=92)
+        prompt += (
+            " IMAGE 0 is the approved identity reference for Satguru Mata Ji. "
+            "Depict this same person naturally in the described scene. Preserve her recognizable "
+            "face, facial proportions, age, white clothing and head covering as faithfully as possible. "
+            "She must look physically present with correct perspective and natural scene lighting; "
+            "never use a pasted cutout, sticker, collage or portrait panel."
+        )
+        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+        response = requests.post(
+            url,
+            headers={"Authorization": "Bearer " + CF_TOKEN},
+            files={
+                "prompt": (None, prompt),
+                "input_image_0": ("mata_reference.jpg", buffer.getvalue(), "image/jpeg"),
+                "width": (None, str(W)),
+                "height": (None, str(H)),
+            },
+            timeout=240,
+        )
+        print("Cloudflare FLUX.2 Mata Ji reference scene status:", response.status_code)
+        response.raise_for_status()
+        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+    # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
+    models = (
+        "@cf/black-forest-labs/flux-1-schnell",
+        "@cf/black-forest-labs/flux-2-klein-4b",
+    )
+    errors = []
+    for model in models:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
+        print("Cloudflare image model:", model)
+        for attempt in range(4):
+            try:
+                if model.endswith("flux-2-klein-4b"):
+                    # FLUX.2 Klein REST API strictly requires multipart/form-data.
+                    response = requests.post(
+                        url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        files={
+                            "prompt": (None, prompt),
+                            "width": (None, str(W)),
+                            "height": (None, str(H)),
+                        },
+                        timeout=180,
+                    )
+                else:
+                    # FLUX.1 Schnell is the budget-first default; resize locally.
+                    response = requests.post(
+                        url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json={"prompt": prompt, "steps": 4},
+                        timeout=180,
+                    )
+                print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
+                if response.status_code == 200:
+                    try:
+                        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+                    except Exception as decode_error:
+                        errors.append(f"{model} returned an unreadable image: {decode_error}")
+                else:
+                    error_body = response.text[:500]
+                    errors.append(f"{model} HTTP {response.status_code}: {error_body}")
+                    # Quota exhaustion is account-wide; retries and other models
+                    # cannot restore the daily allocation. Stop immediately.
+                    if "used up your daily free allocation" in error_body.lower() or "neurons" in error_body.lower() and "daily" in error_body.lower():
+                        raise RuntimeError("Cloudflare daily 10,000-Neuron allocation is exhausted. Preserve the work and retry after 00:00 UTC (05:30 IST).")
+                    # A schema/permission/invalid-model error will not heal by retrying.
+                    if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
+                        break
+            except Exception as exc:
+                errors.append(f"{model}: {exc}")
+            if attempt < 3:
+                import time
+                time.sleep(min(20 * (attempt + 1), 60))
+    raise RuntimeError("All Cloudflare image models failed: " + " | ".join(errors[-4:]))
+
+def gemini_image(reference_path, scene_prompt):
+    if not API:
+        return None
     try:
-        # Mata Ji ki photo ko base64 me badlo
-        with open(mata_file, "rb") as f:
-            img_b64 = base64.b64encode(f.read()).decode("utf-8")
+        with open(reference_path, "rb") as handle:
+            encoded = base64.b64encode(handle.read()).decode("utf-8")
+        prompt = (
+            "Edit the supplied reference photo into a photorealistic cinematic scene. "
+            "Preserve the woman's identity, face, expression, white clothing and head covering "
+            "as faithfully as possible. Create a story-specific cinematic scene based on: "
+            + scene_prompt
+            + ". Preserve the same central woman's face, age, hairstyle, white attire and head covering "
+              "across every scene. Other recurring characters must remain visually consistent. "
+              "Natural light, realistic perspective. No text, logo, watermark, temple, mandir, "
+              "gurudwara, mosque or church."
+        )
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.5-flash-image:generateContent?key={API}"
+        )
+        request_data = {"contents": [{"parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": "image/png", "data": encoded}},
+        ]}]}
+        response = None
+        # Image generation has a stricter rate limit than text. Retry 429/5xx
+        # with long backoff instead of failing on the first busy response.
+        for attempt in range(5):
+            response = requests.post(url, json=request_data, timeout=180)
+            print("GEMINI IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
+            if response.status_code == 200:
+                break
+            if response.status_code not in (429, 500, 502, 503, 504):
+                response.raise_for_status()
+            retry_after = response.headers.get("Retry-After", "").strip()
+            try:
+                wait = max(int(retry_after), min(30 * (attempt + 1), 180))
+            except ValueError:
+                wait = min(30 * (attempt + 1), 180)
+            if attempt < 4:
+                print("Gemini image rate limit/server busy. Waiting", wait, "seconds before retry.")
+                import time
+                time.sleep(wait)
+        response.raise_for_status()
+        payload = response.json()
+        for part in payload.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+            inline = part.get("inline_data") or part.get("inlineData")
+            if inline and inline.get("data"):
+                image = Image.open(BytesIO(base64.b64decode(inline["data"]))).convert("RGB")
+                return image.resize((W, H), Image.LANCZOS)
+        raise RuntimeError("Gemini returned no image data.")
+    except Exception as exc:
+        print("GEMINI IMAGE FAILED:", str(exc)[:500])
+        return None
 
-        prompt = f"""
-        Use the woman in the reference image, keep her face, smile, clothes, dupatta EXACTLY same, do not change face at all.
-        Place her naturally {nature_prompt}.
-        She is standing on ground, full body visible, natural lighting matching background, soft shadow on ground, realistic photo, ultra HD, no text, no sticker edge, no cutout look, blend her fully into scene.
-        Do not add any temple, mandir, diya, text, watermark.
-        """
-
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key={API}"
-        data = {
-            "contents": [{
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/png", "data": img_b64}}
-                ]
-            }]
-        }
-        r = requests.post(url, json=data, timeout=90)
-        print("GEMINI IMAGE STATUS:", r.status_code)
-        if r.status_code == 200:
-            j = r.json()
-            for part in j["candidates"][0]["content"]["parts"]:
-                if "inline_data" in part:
-                    img_data = base64.b64decode(part["inline_data"]["data"])
-                    im = Image.open(BytesIO(img_data)).convert("RGB")
-                    im = im.resize((W, H), Image.LANCZOS)
-                    print("GEMINI SE EK SAATH PHOTO BAN GAYI")
-                    return im
-        print("GEMINI IMAGE FAIL:", r.text[:500])
-    except Exception as e:
-        print("GEMINI IMAGE ERROR:", e)
-    return None
-
-def fallback_bg(prompt):
-    # Agar Gemini fail ho to purana Cloudflare wala
+def cloudflare_reference_scene(reference_path, nature_prompt):
+    """Create a cinematic portrait composite while preserving the supplied face."""
     try:
-        ACC = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
-        CTOK = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
-        if ACC and CTOK:
-            url = f"https://api.cloudflare.com/client/v4/accounts/{ACC}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-            r = requests.post(url, headers={"Authorization": "Bearer " + CTOK}, json={"prompt": prompt}, timeout=60)
-            if r.status_code == 200 and len(r.content) > 10000:
-                im = Image.open(BytesIO(r.content)).convert("RGB")
-                return im.resize((W, H), Image.LANCZOS)
-    except Exception as e:
-        print("FALLBACK FAIL:", e)
-    return Image.new("RGB", (W, H), (30, 60, 40))
+        from rembg import remove, new_session
+    except ImportError as exc:
+        raise RuntimeError("rembg is required for clean portrait cutouts; refusing to render a black photo panel.") from exc
 
-for i in range(6):
-    mata_file = mata_files[i % len(mata_files)]
-    print("SHOT", i+1, "MATA:", mata_file, "NATURE:", NATURE[i][:30])
-    # Pehle Gemini se ek saath banao - Mata Ji + Nature
-    im = gemini_image(mata_file, NATURE[i])
-    if im is None:
-        print("GEMINI FAIL - CLOUDFLARE SE BACKGROUND LE RAHE")
-        im = fallback_bg(NATURE[i])
-        # Fallback me Mata Ji ko neeche chipkao
-        from PIL import ImageFilter
-        mata = Image.open(mata_file).convert("RGBA")
-        r2, g2, b2, a2 = mata.split()
-        a2 = a2.filter(ImageFilter.GaussianBlur(3))
-        mata.putalpha(a2)
-        target_h = int(H * 0.78)
-        mw = int(mata.width * target_h / mata.height)
-        mata_r = mata.resize((mw, target_h), Image.LANCZOS)
-        x = (W - mw) // 2
-        y = H - target_h
-        if mw > W:
-            left = (mw - W) // 2
-            mata_r = mata_r.crop((left, 0, left + W, target_h))
-            x = 0
-        bg = im.convert("RGBA")
-        bg.alpha_composite(mata_r, (x, y))
-        im = bg.convert("RGB")
+    background = cloudflare_background(nature_prompt).convert("RGBA")
+    # Add depth to the landscape without making it compete with the subject.
+    background = background.filter(
+        ImageFilter.GaussianBlur(radius=max(2, int(min(W, H) * 0.0015)))
+    )
+    reference = Image.open(reference_path).convert("RGBA")
+    session = new_session("u2net")
+    portrait = remove(reference, session=session).convert("RGBA")
+    bbox = portrait.getbbox()
+    if not bbox:
+        raise RuntimeError("Background removal returned an empty portrait.")
+    portrait = portrait.crop(bbox)
 
-    out = f"shot{i+1}.jpg"
-    im.save(out, "JPEG", quality=92)
-    print("SHOT BAN GAYA - EK SAATH:", out)
+    # Keep the original pixels of the face; only remove the black/flat backdrop.
+    target_h = int(H * 0.88)
+    target_w = int(portrait.width * target_h / portrait.height)
+    if target_w > int(W * 0.96):
+        target_w = int(W * 0.96)
+        target_h = int(portrait.height * target_w / portrait.width)
+    portrait = portrait.resize((target_w, target_h), Image.LANCZOS)
 
-import shutil
-shutil.copy("shot1.jpg", "thumbnail.jpg")
-print("THUMBNAIL = SHOT1 - HO GAYA")
+    # Anchor the cutout to the bottom edge so it stands on the scene's base
+    # instead of floating in the middle of the background.
+    alpha = portrait.getchannel("A")
+    shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(max(10, int(W * 0.025))))
+    shadow = Image.new("RGBA", portrait.size, (8, 12, 20, 0))
+    shadow.putalpha(shadow_alpha.point(lambda value: int(value * 0.48)))
+    x = (W - target_w) // 2
+    y = H - target_h
+    background.alpha_composite(shadow, (x + 5, y + 18))
+    background.alpha_composite(portrait, (x, y))
+
+    # Cinematic lower gradient and subtle gold accent; no text is baked in.
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    for yy in range(int(H * 0.78), H):
+        strength = int(105 * (yy - H * 0.78) / (H * 0.22))
+        draw.line((0, yy, W, yy), fill=(5, 12, 20, strength))
+    draw.line((int(W * 0.12), int(H * 0.94), int(W * 0.88), int(H * 0.94)),
+              fill=(218, 181, 105, 150), width=max(2, W // 540))
+    background.alpha_composite(overlay)
+    return background.convert("RGB")
+
+def cloudflare_natural_reference_scene(reference_path, nature_prompt):
+    """Use FLUX.2 Klein image editing to place the approved person into a new nature scene."""
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
+
+    # Cloudflare FLUX.2 Klein reference inputs must be smaller than 512x512.
+    def reference_bytes(path):
+        source = Image.open(path).convert("RGB")
+        source.thumbnail((480, 480), Image.LANCZOS)
+        buffer = BytesIO()
+        source.save(buffer, format="JPEG", quality=92)
+        return buffer.getvalue()
+
+    landscape = cloudflare_background(nature_prompt)
+    landscape.thumbnail((480, 480), Image.LANCZOS)
+    landscape_buffer = BytesIO()
+    landscape.save(landscape_buffer, format="JPEG", quality=90)
+
+    prompt = (
+        "Create one seamless, photorealistic vertical 9:16 cinematic photograph. "
+        "IMAGE 0 is the real nature location and must remain the overall environment: "
+        + nature_prompt + ". "
+        "IMAGE 1 is the identity reference for the woman. Place this same woman naturally "
+        "within the landscape, at a believable human scale and with realistic perspective, "
+        "lighting, shadows and contact with the environment. Preserve her recognizable face, "
+        "facial proportions, expression, age, white clothing and head covering as faithfully "
+        "as possible. Do not make a portrait cutout, sticker, collage, framed panel or pasted-on "
+        "person. The woman must look physically present in the scene. Keep the natural landscape "
+        "clearly visible around her. No text, logos, watermark, temple, gurudwara, mosque, church, "
+        "Om symbol, diya or puja objects."
+    )
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+        "/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+    )
+    response = requests.post(
+        url,
+        headers={"Authorization": "Bearer " + CF_TOKEN},
+        files={
+            "prompt": (None, prompt),
+            "input_image_0": ("nature.jpg", landscape_buffer.getvalue(), "image/jpeg"),
+            "input_image_1": ("mata_reference.jpg", reference_bytes(reference_path), "image/jpeg"),
+            "width": (None, str(W)),
+            "height": (None, str(H)),
+        },
+        timeout=240,
+    )
+    print("Cloudflare FLUX.2 reference scene status:", response.status_code)
+    response.raise_for_status()
+    return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+
+
+if VTYPE == "long":
+    import re
+    import math
+    import subprocess
+    script = open("script.txt", encoding="utf-8").read().strip()
+    audio_duration = float(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"
+    ], text=True).strip())
+    scene_count = math.ceil(audio_duration / 8.0)
+    scene_prompt = (
+        "You are a cinematic storyboard writer. Create a sequence of numbered visual prompts "
+        "for a devotional Hindi Sakhi video. Return EXACTLY " + str(scene_count) + " prompts, numbered 1 through " + str(scene_count) + ", "
+        "one prompt per line. Each prompt describes one distinct 8-second shot. The shots must "
+        "follow the story chronologically, matching its events, locations, emotions and characters. "
+        "Avoid repeating the same composition. Use varied cinematic shot types: wide, medium, close-up, "
+        "over-the-shoulder, environment details and meaningful actions. Keep all recurring characters "
+        "visually consistent: repeat their same age, face, clothing, hairstyle and appearance in every "
+        "prompt. Whenever Satguru Mata Ji appears in a scene, include the exact marker [MATA_JI] in that numbered prompt. "
+        "For those marked scenes, the approved reference photo will be supplied to the image model. "
+        "Realistic Indian settings, natural human gestures, cinematic 16:9. "
+        "No text, logos, watermarks, temple, mandir, gurudwara, mosque or church. Do not invent "
+        "historical facts or depict the story as an actual documented event. Story:\n" + script
+    )
+    scene_text = ""
+    storyboard_data = {"contents": [{"parts": [{"text": scene_prompt}]}]}
+    for model in ("gemini-3.1-flash-lite",):
+        model_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
+        for attempt in range(4):
+            try:
+                response = requests.post(model_url, json=storyboard_data, timeout=180)
+                print("STORYBOARD MODEL:", model, "STATUS:", response.status_code)
+                if response.status_code == 200:
+                    parts = response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    scene_text = "\n".join(part.get("text", "") for part in parts if part.get("text"))
+                    if scene_text.strip():
+                        break
+                else:
+                    print(response.text[:500])
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        break
+            except Exception as exc:
+                print("STORYBOARD REQUEST FAILED:", exc)
+            if attempt < 3:
+                wait = min(10 * (2 ** attempt), 60)
+                print("Retrying storyboard after", wait, "seconds...")
+                import time
+                time.sleep(wait)
+        if scene_text.strip():
+            break
+    if not scene_text.strip() and CF_ACCOUNT and CF_TOKEN:
+        print("Gemini storyboard unavailable; trying Cloudflare Workers AI text models.")
+        for cf_model in (
+            "@cf/google/gemma-4-26b-a4b-it",
+            "@cf/qwen/qwen3.8-27b",
+        ):
+            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
+            for attempt in range(3):
+                try:
+                    cf_response = requests.post(
+                        cf_url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json={
+                            "messages": [
+                                {"role": "system", "content": "You are a cinematic storyboard writer. Return only the exact numbered scene prompts requested."},
+                                {"role": "user", "content": scene_prompt},
+                            ],
+                            "max_tokens": 6000,
+                            "temperature": 0.5,
+                        },
+                        timeout=180,
+                    )
+                    print("CLOUDFLARE STORYBOARD MODEL:", cf_model, "STATUS:", cf_response.status_code)
+                    if cf_response.status_code == 200:
+                        scene_text = cf_response.json().get("result", {}).get("response", "")
+                        if scene_text.strip():
+                            break
+                    else:
+                        print(cf_response.text[:500])
+                        if cf_response.status_code not in (429, 500, 502, 503, 504):
+                            break
+                except Exception as exc:
+                    print("CLOUDFLARE STORYBOARD ERROR:", cf_model, exc)
+                if attempt < 2:
+                    import time
+                    time.sleep(15 * (attempt + 1))
+            if scene_text.strip():
+                break
+
+    if not scene_text.strip():
+        # Deterministic last-resort storyboard: split the actual narration into
+        # chronological excerpts so video production can continue without an LLM.
+        print("Both text providers unavailable; building a basic chronological storyboard from the Sakhi script.")
+        sentences = [part.strip() for part in re.split(r"(?<=[।!?])\s*", script) if part.strip()]
+        if not sentences:
+            raise SystemExit("No narration text available to construct storyboard.")
+        prompts = []
+        for idx in range(scene_count):
+            start = int(idx * len(sentences) / scene_count)
+            end = max(start + 1, int((idx + 1) * len(sentences) / scene_count))
+            excerpt = " ".join(sentences[start:end])[:500]
+            prompts.append((idx + 1, "Photorealistic Indian story scene illustrating this exact narration moment: " + excerpt))
+    else:
+        prompts = []
+    if scene_text.strip():
+        prompts = []
+    for line in scene_text.splitlines():
+        match = re.match(r"^\s*(\d{1,2})[.)\s:-]+(.+)$", line.strip())
+        if match:
+            prompts.append((int(match.group(1)), match.group(2).strip()))
+    prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= scene_count]
+    if len(prompts) != scene_count or any(not prompt for prompt in prompts):
+        raise SystemExit("AI storyboard did not return exactly " + str(scene_count) + " usable storyboard prompts.")
+    for index, prompt in enumerate(prompts, start=1):
+        print("LONG STORY SCENE", index, prompt[:180])
+        try:
+            has_mata_ji = "[MATA_JI]" in prompt
+            scene_prompt_clean = prompt.replace("[MATA_JI]", "").strip()
+            approved_reference = random.choice(mata_files) if has_mata_ji else None
+            if has_mata_ji:
+                print("MATA JI APPROVED REFERENCE:", approved_reference)
+            image = cloudflare_story_scene(scene_prompt_clean, approved_reference)
+        except Exception as exc:
+            raise SystemExit("Cloudflare story image failed for scene " + str(index) + ": " + str(exc))
+        output = "shot" + str(index) + ".jpg"
+        image.save(output, "JPEG", quality=93)
+        print("CREATED:", output)
+    shutil.copy("shot1.jpg", "thumbnail.jpg")
+    print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
+else:
+    selected_references = random.sample(mata_files, k=min(6, len(mata_files)))
+    if len(selected_references) < 6:
+        raise SystemExit("At least six approved PNG references are required in reference_images/.")
+    for index, (reference, nature) in enumerate(zip(selected_references, random.sample(NATURE, 6)), start=1):
+        print("SHOT", index, "NATURE BACKGROUND:", nature)
+        print("APPROVED IDENTITY REFERENCE:", reference)
+        image = cloudflare_natural_reference_scene(reference, nature)
+        output = "shot" + str(index) + ".jpg"
+        image.save(output, "JPEG", quality=95)
+        check = Image.open(output).convert("RGB")
+        extrema = check.resize((64, 64)).getextrema()
+        if all(channel[1] < 18 for channel in extrema):
+            raise SystemExit("Black-frame validation failed for " + output)
+        print("CREATED AND VALIDATED:", output)
+    shutil.copy("shot1.jpg", "thumbnail.jpg")
+    print("All six AI-integrated nature scenes generated and validated.")

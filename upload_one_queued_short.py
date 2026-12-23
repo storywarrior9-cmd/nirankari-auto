@@ -285,5 +285,5 @@ subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True
 subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
 subprocess.run(["git", "add", "-A", "shorts_queue", "queue_priority.txt", "uploaded_video_links.txt"], check=True)
 subprocess.run(["git", "commit", "-m", f"Publish queued Short {selected.name}"], check=True)
-subprocess.run(["git", "push", "origin", "HEAD:testing-fix"], check=True)
+subprocess.run(["git", "fetch", "origin", "testing-fix"], check=True)\nsubprocess.run(["git", "rebase", "origin/testing-fix"], check=True)\nsubprocess.run(["git", "push", "origin", "HEAD:testing-fix"], check=True)
 print("Queue remaining:", len(list(queue.glob("*.mp4"))))

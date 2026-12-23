@@ -1,0 +1,1 @@
+Upload your complete generated song into this folder (MP3, M4A, WAV or AAC). On commit to testing-fix, the workflow automatically creates 30-60 second clips and publishes them as the song-shorts artifact in Actions. You can also run the workflow manually from Actions.

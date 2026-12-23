@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: incoming-song-to-shorts
+  group: daily-queued-short-publisher
   cancel-in-progress: false
 
 jobs:
@@ -25,8 +25,13 @@ jobs:
       - name: Checkout testing branch
         uses: actions/checkout@v4
         with:
-          ref: testing-fix
+          ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
       - name: Install FFmpeg and Python libraries
         run: |
@@ -35,9 +40,25 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests Pillow numpy soundfile
 
+      - name: Identify only newly added or modified incoming songs
+        id: changed-songs
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" -- incoming/ > /tmp/changed-incoming.txt
+          echo "Changed incoming files:"
+          cat /tmp/changed-incoming.txt
+          {
+            echo "NEW_SONG_FILES<<EOF"
+            cat /tmp/changed-incoming.txt
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
       - name: Cut song and create vertical videos
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           VIDEO_TYPE: short
         run: python process_incoming_songs.py
 
@@ -46,13 +67,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python queue_shorts.py
 
-      - name: Publish only one Short today
-        env:
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python upload_one_queued_short.py
-
+      # Publishing is intentionally separated from rendering while visual quality is being fixed.
       - name: Save generated files and upload link
         if: always()
         uses: actions/upload-artifact@v4
