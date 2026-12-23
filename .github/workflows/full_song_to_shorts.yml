@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: incoming-song-to-shorts
+  group: daily-queued-short-publisher
   cancel-in-progress: false
 
 jobs:
