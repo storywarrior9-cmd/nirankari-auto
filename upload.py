@@ -101,9 +101,9 @@ for phrase in autocomplete_terms:
 relevant_markers = ("निरंकारी", "निरंकार", "धन निरंकार", "साखी", "सत्संग", "भजन", "भक्ति",
                     "nirankari", "dhan nirankar", "sakhi", "satsang", "bhajan", "devotional")
 relevant_terms = [x for x in ordered_terms if any(m.casefold() in x["phrase"].casefold() for m in relevant_markers)]
-topic_words = set(re.findall(r"[\\w]+", (title + " " + story_summary).casefold(), flags=re.UNICODE))
+topic_words = set(re.findall(r"[\w]+", (title + " " + story_summary).casefold(), flags=re.UNICODE))
 def topic_score(item):
-    phrase_words = set(re.findall(r"[\\w]+", item["phrase"].casefold(), flags=re.UNICODE))
+    phrase_words = set(re.findall(r"[\w]+", item["phrase"].casefold(), flags=re.UNICODE))
     return (len(topic_words & phrase_words), item.get("views") or 0)
 relevant_terms.sort(key=topic_score, reverse=True)
 
