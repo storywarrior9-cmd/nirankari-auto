@@ -89,22 +89,32 @@ def main():
             segments.append((out, length))
     if not segments:
         raise SystemExit("No clips in the 30-60 second range.")
-    # Generate one coherent set of six reference-based images for this batch.
-    run(["python","make_images.py"])
-    shots = [pathlib.Path(f"shot{i}.jpg") for i in range(1,7)]
-    if not all(p.exists() for p in shots):
-        raise SystemExit("Required generated images are missing.")
-    for audio, length in segments:
+    reference_count = len(list(pathlib.Path("reference_images").glob("*.png")))
+    if reference_count < 1:
+        raise SystemExit("No approved PNG references found in reference_images/.")
+    for segment_index, (audio, length) in enumerate(segments):
+        # One scene per roughly eight seconds; each Short gets its own
+        # backgrounds and exactly one approved Mata Ji reference image.
+        scene_count = max(1, math.ceil(length / 8.0))
+        reference_index = (int(audio.stem.rsplit("_", 1)[-1], 16) + segment_index) % reference_count
+        env = os.environ.copy()
+        env["VIDEO_TYPE"] = "short"
+        env["SHORT_SCENE_COUNT"] = str(scene_count)
+        env["SHORT_REFERENCE_INDEX"] = str(reference_index)
+        run(["python", "make_images.py"], env=env)
+
+        shots = [pathlib.Path(f"shot{i}.jpg") for i in range(1, scene_count + 1)]
+        if not all(p.exists() and p.stat().st_size > 10000 for p in shots):
+            raise SystemExit(f"Required generated images are missing for {audio.name}.")
         out = VIDEO_DIR / (audio.stem + ".mp4")
-        each = length / 6
-        cmd = ["ffmpeg","-y"]
+        each = length / scene_count
+        cmd = ["ffmpeg", "-y"]
         for shot in shots:
-            cmd += ["-i",str(shot)]
-        cmd += ["-i",str(audio)]
+            cmd += ["-i", str(shot)]
+        cmd += ["-i", str(audio)]
         filters = []
-        for i in range(6):
+        for i in range(scene_count):
             frames = max(1, int(round(each * 30)))
-            # Slow Ken Burns movement keeps still artwork cinematic.
             zoom = "if(eq(on,0),1.0,min(zoom+0.00045,1.045))"
             filters.append(
                 f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
@@ -112,12 +122,15 @@ def main():
                 f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"d={frames}:s=1080x1920:fps=30,format=yuv420p[v{i}]"
             )
-        filters.append("".join(f"[v{i}]" for i in range(6)) + "concat=n=6:v=1:a=0[v]")
-        cmd += ["-filter_complex",";".join(filters),"-map","[v]","-map","6:a",
-                "-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","192k",
-                "-shortest",str(out)]
+        filters.append("".join(f"[v{i}]" for i in range(scene_count)) +
+                       f"concat=n={scene_count}:v=1:a=0[v]")
+        audio_input = scene_count
+        cmd += ["-filter_complex", ";".join(filters), "-map", "[v]",
+                "-map", f"{audio_input}:a", "-c:v", "libx264",
+                "-preset", "veryfast", "-crf", "22", "-c:a", "aac",
+                "-b:a", "192k", "-shortest", str(out)]
         run(cmd)
-        print("Rendered:", out)
+        print(f"Rendered {out} with {scene_count} scenes and reference index {reference_index}.")
     print("All Shorts rendered:", len(segments))
 
 if __name__ == "__main__":
