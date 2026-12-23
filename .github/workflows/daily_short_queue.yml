@@ -22,12 +22,16 @@ jobs:
           ref: testing-fix
           fetch-depth: 0
 
-      - name: Install uploader dependency
-        run: pip install requests
+      - name: Install audio analysis dependency
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg -qq
+          pip install requests
 
       - name: Schedule one queued Short for 7 AM IST
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python upload_one_queued_short.py
