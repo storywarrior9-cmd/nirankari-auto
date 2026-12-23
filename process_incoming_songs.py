@@ -13,8 +13,8 @@ AUDIO_DIR = pathlib.Path("shorts_output")
 VIDEO_DIR = pathlib.Path("shorts_video")
 MIN_LEN, MAX_LEN, TARGET, FADE = 30.0, 60.0, 48.0, 0.45
 
-def run(args):
-    subprocess.run(args, check=True)
+def run(args, env=None):
+    subprocess.run(args, check=True, env=env)
 
 def duration(path):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
