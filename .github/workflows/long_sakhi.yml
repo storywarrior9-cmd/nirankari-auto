@@ -52,7 +52,8 @@ jobs:
 
       - name: Generate story-specific scenes, changing every eight seconds
         run: |
-          test -f mata1.png || ls -l mata*.png Satguru*.png
+          # Long-form storyboard generation uses the Sakhi script and creates
+          # complete scenes itself; it must not depend on legacy mata1.png files.
           python make_images.py
           DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 voice.mp3)
           EXPECTED=$(python -c "import math,sys; print(math.ceil(float(sys.argv[1])/8))" "$DURATION")
