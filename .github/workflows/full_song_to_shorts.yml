@@ -28,12 +28,17 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Install FFmpeg and Python libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
-          pip install requests Pillow numpy soundfile 'rembg[cpu]'
+          pip install requests Pillow numpy soundfile
 
       - name: Identify only newly added or modified incoming songs
         id: changed-songs
