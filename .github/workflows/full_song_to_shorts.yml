@@ -44,7 +44,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
-          pip install requests Pillow numpy soundfile
+          pip install requests Pillow numpy soundfile "rembg[cpu]"
 
       - name: Identify only newly added or selected incoming song
         id: changed-songs
