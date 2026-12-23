@@ -86,17 +86,17 @@ def main():
             run(["ffmpeg","-y","-ss",f"{start:.3f}","-i",str(song),"-t",f"{length:.3f}",
                  "-vn","-af",f"afade=t=in:st=0:d={FADE},afade=t=out:st={fade_start:.3f}:d={FADE}",
                  "-codec:a","libmp3lame","-b:a","192k",str(out)])
-            segments.append((out, length))
+            segments.append((out, length, int(fingerprint, 16)))
     if not segments:
         raise SystemExit("No clips in the 30-60 second range.")
     reference_count = len(list(pathlib.Path("reference_images").glob("*.png")))
     if reference_count < 1:
         raise SystemExit("No approved PNG references found in reference_images/.")
-    for segment_index, (audio, length) in enumerate(segments):
+    for segment_index, (audio, length, song_seed) in enumerate(segments):
         # One scene per roughly eight seconds; each Short gets its own
         # backgrounds and exactly one approved Mata Ji reference image.
         scene_count = max(1, math.ceil(length / 8.0))
-        reference_index = (int(audio.stem.rsplit("_", 1)[-1], 16) + segment_index) % reference_count
+        reference_index = (song_seed + segment_index) % reference_count
         env = os.environ.copy()
         env["VIDEO_TYPE"] = "short"
         env["SHORT_SCENE_COUNT"] = str(scene_count)
