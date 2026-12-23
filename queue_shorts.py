@@ -23,5 +23,7 @@ subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True
 subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
 subprocess.run(["git", "add", "shorts_queue", "queue_priority.txt"], check=True)
 subprocess.run(["git", "commit", "-m", "Queue generated Shorts for daily publishing"], check=True)
-subprocess.run(["git", "fetch", "origin", "testing-fix"], check=True)\nsubprocess.run(["git", "rebase", "origin/testing-fix"], check=True)\nsubprocess.run(["git", "push", "origin", "HEAD:testing-fix"], check=True)
+subprocess.run(["git", "fetch", "origin", "main"], check=True)
+subprocess.run(["git", "rebase", "origin/main"], check=True)
+subprocess.run(["git", "push", "origin", "HEAD:main"], check=True)
 print(f"Queued {len(videos)} videos. Daily workflow will publish only one per day.")
