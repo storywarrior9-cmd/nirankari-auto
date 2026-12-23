@@ -14,10 +14,10 @@ jobs:
   rebuild:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout testing branch
+      - name: Checkout main branch
         uses: actions/checkout@v4
         with:
-          ref: testing-fix
+          ref: main
           fetch-depth: 0
 
       - name: Install FFmpeg and image libraries
@@ -44,5 +44,5 @@ jobs:
             echo "No queued videos changed."
           else
             git commit -m "Rebuild pending Shorts with fresh visuals"
-            git push origin HEAD:testing-fix
+            git push origin HEAD:main
           fi
