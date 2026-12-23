@@ -16,10 +16,10 @@ jobs:
   publish-one:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout testing branch queue
+      - name: Checkout main queue
         uses: actions/checkout@v4
         with:
-          ref: testing-fix
+          ref: main
           fetch-depth: 0
 
       - name: Set up Python
