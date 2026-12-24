@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+import hashlib,json,os,pathlib,re,subprocess,sys,time
+import requests
+ROOT=pathlib.Path("."); IN=ROOT/"incoming"; STATE=ROOT/"shorts_state.json"; VIDEO=ROOT/"daily_short.mp4"; AUDIO=ROOT/"daily_short_audio.mp3"
+CF_ACCOUNT=os.getenv("CLOUDFLARE_ACCOUNT_ID","").strip(); CF_TOKEN=os.getenv("CLOUDFLARE_API_TOKEN","").strip()
+CID=os.getenv("YOUTUBE_CLIENT_ID","").strip(); CSEC=os.getenv("YOUTUBE_CLIENT_SECRET","").strip(); REFRESH=os.getenv("YOUTUBE_REFRESH_TOKEN","").strip()
+def run(args,env=None): subprocess.run(args,check=True,env=env)
+def duration(p):
+ return float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(p)],text=True).strip())
+def stop(msg): raise SystemExit(msg)
+def load_state():
+ if not STATE.exists(): return {"processed":{},"next_reference_index":0}
+ try: return json.loads(STATE.read_text(encoding="utf-8"))
+ except Exception: stop("shorts_state.json is invalid; refusing to reset reference rotation.")
+def ai(prompt):
+ if not CF_ACCOUNT or not CF_TOKEN: stop("Cloudflare free AI secrets missing; no paid fallback used.")
+ errors=[]
+ for model in ["@cf/google/gemma-4-26b-a4b-it","@cf/qwen/qwen3.8-27b"]:
+  url=f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
+  for attempt in range(3):
+   try:
+    r=requests.post(url,headers={"Authorization":"Bearer "+CF_TOKEN},json={"messages":[{"role":"system","content":"Return accurate Hindi devotional YouTube metadata as valid JSON. Do not invent song contents or use unrelated trends."},{"role":"user","content":prompt}],"max_tokens":1200,"temperature":0.4},timeout=120)
+    print("FREE AI",model,"HTTP",r.status_code)
+    if r.status_code==200:
+     out=r.json().get("result",{}).get("response","").strip()
+     if out:return out
+    else:
+     errors.append(f"{model} HTTP {r.status_code}: {r.text[:250]}")
+     if r.status_code in (402,429) or ("daily" in r.text.lower() and "neuron" in r.text.lower()):
+      stop("Cloudflare free daily quota exhausted. MP3 retained; retry next day. No paid fallback.")
+     if r.status_code not in (408,425,500,502,503,504):break
+   except SystemExit: raise
+   except Exception as e: errors.append(str(e))
+   if attempt<2:time.sleep(10*(attempt+1))
+ stop("Free AI metadata generation failed; MP3 retained. "+" | ".join(errors[-3:]))
+def token():
+ if not all([CID,CSEC,REFRESH]):stop("YouTube OAuth secrets missing; MP3 retained.")
+ r=requests.post("https://oauth2.googleapis.com/token",data={"client_id":CID,"client_secret":CSEC,"refresh_token":REFRESH,"grant_type":"refresh_token"},timeout=30)
+ if r.status_code!=200:
+  if "invalid_grant" in r.text:stop("YouTube refresh token expired/revoked (invalid_grant). Re-authorize OAuth and update YOUTUBE_REFRESH_TOKEN. MP3 retained.")
+  stop(f"YouTube OAuth failed HTTP {r.status_code}; MP3 retained.")
+ return r.json()["access_token"]
+def existing_video(tok,fp):
+ h={"Authorization":"Bearer "+tok}
+ c=requests.get("https://www.googleapis.com/youtube/v3/channels",params={"part":"contentDetails","mine":"true"},headers=h,timeout=30);c.raise_for_status()
+ items=c.json().get("items",[])
+ if not items:return None
+ plid=items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+ p=requests.get("https://www.googleapis.com/youtube/v3/playlistItems",params={"part":"contentDetails","playlistId":plid,"maxResults":50},headers=h,timeout=30);p.raise_for_status()
+ ids=[x["contentDetails"]["videoId"] for x in p.json().get("items",[])]
+ for i in range(0,len(ids),50):
+  v=requests.get("https://www.googleapis.com/youtube/v3/videos",params={"part":"snippet","id":",".join(ids[i:i+50])},headers=h,timeout=30);v.raise_for_status()
+  for x in v.json().get("items",[]):
+   if f"source-sha256:{fp}" in x.get("snippet",{}).get("description",""):return x["id"]
+ return None
+def upload(tok,meta):
+ h={"Authorization":"Bearer "+tok,"Content-Type":"application/json"}
+ r=requests.post("https://www.googleapis.com/upload/youtube/v3/videos",params={"uploadType":"resumable","part":"snippet,status"},headers=h,json={"snippet":{"title":meta["title"][:100],"description":meta["description"][:4900],"tags":meta["tags"][:30],"categoryId":"22","defaultLanguage":"hi"},"status":{"privacyStatus":"unlisted","selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}},timeout=45)
+ if not r.ok:stop(f"YouTube upload initialization failed HTTP {r.status_code}; MP3 retained.")
+ loc=r.headers.get("Location")
+ if not loc:stop("YouTube resumable upload URL missing; MP3 retained.")
+ with VIDEO.open("rb") as f:q=requests.put(loc,data=f,headers={"Content-Type":"video/mp4"},timeout=900)
+ q.raise_for_status();return q.json()["id"]
+def main():
+ if not CF_ACCOUNT or not CF_TOKEN:stop("Cloudflare free AI secrets missing. No paid fallback; MP3 retained.")
+ files=sorted([p for p in IN.glob("*.mp3") if p.is_file()])
+ state=load_state(); selected=None; fp=None
+ for p in files:
+  digest=hashlib.sha256(p.read_bytes()).hexdigest()
+  if digest not in state.get("processed",{}):selected=p;fp=digest;break
+ if selected is None:print("No pending MP3. Nothing to upload.");return
+ total=duration(selected)
+ if total<30:stop(f"{selected.name} is {total:.1f}s (<30s); retained. Need 30-45 seconds.")
+ clip=min(total,45.0); refs=sorted((ROOT/"reference_images").glob("*.png"),key=lambda p:int(p.stem) if p.stem.isdigit() else 9999)
+ if len(refs)<10:stop("All 10 reference_images/1.png ... 10.png are required; MP3 retained.")
+ idx=int(state.get("next_reference_index",0))%10
+ print("ONE MP3",selected.name,"clip",clip,"reference",refs[idx].name)
+ run(["ffmpeg","-y","-i",str(selected),"-t",str(clip),"-vn","-af",f"afade=t=in:st=0:d=0.35,afade=t=out:st={max(0,clip-0.45)}:d=0.45","-c:a","libmp3lame","-b:a","192k",str(AUDIO)])
+ env=os.environ.copy();env.update({"VIDEO_TYPE":"short","SHORT_SCENE_COUNT":"1","SHORT_REFERENCE_INDEX":str(idx)})
+ run([sys.executable,"make_images.py"],env=env)
+ if not pathlib.Path("shot1.jpg").exists():stop("Single reference image/background was not generated; MP3 retained.")
+ dims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0","shot1.jpg"],text=True).strip()
+ if dims!="1080x1920":stop("Generated image dimensions wrong: "+dims)
+ run(["ffmpeg","-y","-loop","1","-i","shot1.jpg","-i",str(AUDIO),"-t",str(clip),"-vf","scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p","-c:v","libx264","-preset","veryfast","-crf","18","-r","30","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest",str(VIDEO)])
+ vdims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0",str(VIDEO)],text=True).strip()
+ if vdims!="1080x1920" or not 30<=duration(VIDEO)<=45:stop(f"Rendered Short validation failed ({vdims}, {duration(VIDEO):.1f}s); MP3 retained.")
+ clue=re.sub(r"[_-]+"," ",selected.stem);clue=re.sub(r"\s+"," ",clue).strip()
+ raw=ai(f"""Generate metadata for a devotional Nirankari song Short. Filename/title clue: {clue}. Only infer what the filename supports; no invented lyrics or unrelated trends. Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi description with relevant hashtags","tags":["relevant tags"]}}""")
+ m=re.search(r"\{.*\}",raw,re.S)
+ if not m:stop("Free AI metadata JSON invalid; MP3 retained.")
+ try:meta=json.loads(m.group(0))
+ except Exception:stop("Free AI metadata JSON parse failed; MP3 retained.")
+ title=str(meta.get("title","")).strip();desc=str(meta.get("description","")).strip();tags=[str(x).strip() for x in meta.get("tags",[]) if str(x).strip()]
+ if not title or not desc:stop("Free AI metadata incomplete; MP3 retained.")
+ desc=(desc+f"\n\nsource-sha256:{fp}")[:4900];tok=token()
+ vid=existing_video(tok,fp) or upload(tok,{"title":title,"description":desc,"tags":tags})
+ state.setdefault("processed",{})[fp]={"file":selected.name,"video_id":vid};state["next_reference_index"]=(idx+1)%10
+ STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+ selected.unlink()
+ pathlib.Path("uploaded_video_links.txt").write_text(f"https://youtu.be/{vid}\n",encoding="utf-8")
+ print("CONFIRMED UNLISTED:",f"https://youtu.be/{vid}","; input MP3 removed after confirmed video ID.")
+if __name__=="__main__":main()

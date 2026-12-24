@@ -6,7 +6,7 @@ import shutil
 from io import BytesIO
 
 import requests
-from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
+from PIL import Image, ImageFilter, ImageEnhance, ImageDraw, ImageOps
 
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 API = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -73,7 +73,7 @@ def cloudflare_background(nature_prompt):
         timeout=90,
     )
     response.raise_for_status()
-    return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+    return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
 
 def cloudflare_story_scene(scene_prompt, reference_path=None):
     """Generate story scenes; use the owner's approved photo when Mata Ji is in the shot."""

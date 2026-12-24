@@ -1,34 +1,9 @@
-name: Split Uploaded Song into Shorts
-
+name: Legacy song splitter disabled
 on:
   workflow_dispatch:
-
-permissions:
-  contents: read
-
 jobs:
-  split-song:
+  disabled:
+    if: false
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main branch
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Install audio tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          python -m pip install --upgrade pip
-          pip install numpy soundfile
-
-      - name: Split song at quieter musical moments
-        run: python split_song.py
-
-      - name: Upload ready Shorts
-        uses: actions/upload-artifact@v4
-        with:
-          name: song-shorts
-          path: shorts_output/*.mp3
-          if-no-files-found: error
-          retention-days: 14
+      - run: echo "Disabled. Each incoming MP3 is now used for exactly one daily Short."

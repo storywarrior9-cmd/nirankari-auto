@@ -32,12 +32,9 @@ def saaf_karo(text):
     return text.strip()
 
 def gemini_call(prompt):
-    if not API:
-        print("GEMINI_API_KEY missing.")
-        return ""
     data = {"contents": [{"parts": [{"text": prompt}]}]}
-    # Use current supported models; retry temporary capacity errors with backoff.
-    models = ["gemini-3.1-flash-lite"]
+    # Gemini is intentionally disabled. Cloudflare Workers AI is the only hosted AI path.
+    models = []
     for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
         for attempt in range(4):
