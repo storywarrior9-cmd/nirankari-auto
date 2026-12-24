@@ -34,7 +34,13 @@ def access_token():
         data={"client_id": CID, "client_secret": CSEC, "refresh_token": REF, "grant_type": "refresh_token"},
         timeout=30,
     )
-    response.raise_for_status()
+    if not response.ok:
+        # Google OAuth error bodies contain a safe error code/description, not the client secret or refresh token.
+        try:
+            detail = response.json()
+        except ValueError:
+            detail = response.text[:1000]
+        raise RuntimeError(f"Google OAuth token refresh failed ({response.status_code}): {detail}")
     token = response.json().get("access_token")
     if not token:
         raise RuntimeError("Google did not return an access token.")
