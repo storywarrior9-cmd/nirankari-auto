@@ -148,7 +148,7 @@ def cloudflare_story_scene(scene_prompt, reference_path=None):
                 print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
                 if response.status_code == 200:
                     try:
-                        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+                        return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
                     except Exception as decode_error:
                         errors.append(f"{model} returned an unreadable image: {decode_error}")
                 else:
