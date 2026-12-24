@@ -296,7 +296,7 @@ if VTYPE == "long":
     )
     scene_text = ""
     storyboard_data = {"contents": [{"parts": [{"text": scene_prompt}]}]}
-    for model in ("gemini-3.1-flash-lite",):
+    for model in ():
         model_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
         for attempt in range(4):
             try:
@@ -321,7 +321,7 @@ if VTYPE == "long":
         if scene_text.strip():
             break
     if not scene_text.strip() and CF_ACCOUNT and CF_TOKEN:
-        print("Gemini storyboard unavailable; trying Cloudflare Workers AI text models.")
+        print("Free Cloudflare Workers AI storyboard fallback.")
         for cf_model in (
             "@cf/google/gemma-4-26b-a4b-it",
             "@cf/qwen/qwen3.8-27b",

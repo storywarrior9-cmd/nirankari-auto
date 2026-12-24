@@ -118,7 +118,7 @@ print("FREE AI RAW:", out[:500])
 
 if not out:
     if VTYPE == "long":
-        raise SystemExit("Neither Gemini nor Cloudflare Workers AI generated the Long Sakhi. Refusing to publish a fallback.")
+        raise SystemExit("Cloudflare free AI generated the Long Sakhi. Refusing to publish a fallback.")
     else:
         out = "TITLE: धन निरंकार जी | मन को शांति देने वाला गीत\nSCRIPT:\nधन निरंकार जी, धन निरंकार जी,\nमन में बस जाए तेरा नाम।\nप्रेम से जो तुझे पुकारे,\nमिल जाए उसको सुख धाम।\nधन निरंकार जी।"
 
@@ -173,7 +173,7 @@ if VTYPE == "long":
         Vartaman script:
         {script}
         """
-        expanded = gemini_call(expansion_prompt)
+        expanded = free_ai_call(expansion_prompt)
         if expanded.strip():
             script = normalize_long_script(expanded)
             word_count = len(script.split())
