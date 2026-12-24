@@ -6,7 +6,7 @@ import shutil
 from io import BytesIO
 
 import requests
-from PIL import Image, ImageFilter, ImageEnhance, ImageDraw, ImageOps
+from PIL import Image, ImageFilter, ImageEnhance, ImageDraw, ImageOps, ImageOps
 
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
@@ -16,12 +16,12 @@ CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 # Select six distinct references per generated Short so the batch varies while
 # every source image remains available for future runs.
 REFERENCE_DIR = "reference_images"
-mata_files = sorted(glob.glob(os.path.join(REFERENCE_DIR, "*.png")))
+mata_files = sorted(glob.glob(os.path.join(REFERENCE_DIR, "*.png")), key=lambda p: int(os.path.splitext(os.path.basename(p))[0]) if os.path.splitext(os.path.basename(p))[0].isdigit() else 9999)
 if not mata_files:
     raise SystemExit("Approved references missing: add PNG files to reference_images/.")
 print("APPROVED REFERENCE IMAGES:", ", ".join(mata_files))
 
-W, H = (1280, 720) if VTYPE == "long" else (1080, 1920)
+W, H = (1920, 1080) if VTYPE == "long" else (1080, 1920)
 
 NATURE = [
     "Himalayan mountain valley at sunrise, layered blue peaks, soft golden rays, light clouds",
@@ -113,7 +113,7 @@ def cloudflare_story_scene(scene_prompt, reference_path=None):
         )
         print("Cloudflare FLUX.2 Mata Ji reference scene status:", response.status_code)
         response.raise_for_status()
-        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+        return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
     # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
     models = (
         "@cf/black-forest-labs/flux-1-schnell",
