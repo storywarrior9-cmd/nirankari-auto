@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg fonts-noto-core
           python -m pip install --upgrade pip
           pip install requests Pillow edge-tts
       - name: Generate Hindi Sakhi with free Cloudflare AI
@@ -47,6 +47,7 @@ jobs:
           EXPECTED=$(python -c "import math,sys; print(math.ceil(float(sys.argv[1])/8))" "$DURATION")
           ACTUAL=$(ls shot*.jpg | wc -l)
           test "$ACTUAL" -eq "$EXPECTED"
+          python make_thumbnail.py
       - name: Render and validate 16:9 Full HD
         run: |
           python render_long.py
