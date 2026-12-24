@@ -13,8 +13,7 @@ CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
 # Load only the owner's ten approved reference images from the dedicated folder.
-# Select six distinct references per generated Short so the batch varies while
-# every source image remains available for future runs.
+# Each Short uses exactly one approved reference; rotation is handled by build_daily_short.py.
 REFERENCE_DIR = "reference_images"
 mata_files = sorted(glob.glob(os.path.join(REFERENCE_DIR, "*.png")), key=lambda p: int(os.path.splitext(os.path.basename(p))[0]) if os.path.splitext(os.path.basename(p))[0].isdigit() else 9999)
 if not mata_files:
@@ -380,7 +379,9 @@ else:
     # The same source photo is used throughout this Short; the next Short
     # advances to the next approved reference in a deterministic cycle.
     from rembg import remove, new_session
-    scene_count = int(os.environ.get("SHORT_SCENE_COUNT", "6"))
+    scene_count = int(os.environ.get("SHORT_SCENE_COUNT", "1"))
+    if scene_count != 1:
+        raise SystemExit("A Short must use exactly one scene and one approved reference image.")
     reference_index = int(os.environ.get("SHORT_REFERENCE_INDEX", "0")) % len(mata_files)
     reference_path = mata_files[reference_index]
     print("ONE APPROVED REFERENCE FOR THIS SHORT:", reference_path)

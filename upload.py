@@ -1,4 +1,4 @@
-import os, requests, json
+import os, requests, json, re
 from datetime import date, timedelta
 
 CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
