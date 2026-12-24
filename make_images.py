@@ -295,31 +295,6 @@ if VTYPE == "long":
         "historical facts or depict the story as an actual documented event. Story:\n" + script
     )
     scene_text = ""
-    storyboard_data = {"contents": [{"parts": [{"text": scene_prompt}]}]}
-    for model in ():
-        model_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
-        for attempt in range(4):
-            try:
-                response = requests.post(model_url, json=storyboard_data, timeout=180)
-                print("STORYBOARD MODEL:", model, "STATUS:", response.status_code)
-                if response.status_code == 200:
-                    parts = response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    scene_text = "\n".join(part.get("text", "") for part in parts if part.get("text"))
-                    if scene_text.strip():
-                        break
-                else:
-                    print(response.text[:500])
-                    if response.status_code not in (429, 500, 502, 503, 504):
-                        break
-            except Exception as exc:
-                print("STORYBOARD REQUEST FAILED:", exc)
-            if attempt < 3:
-                wait = min(10 * (2 ** attempt), 60)
-                print("Retrying storyboard after", wait, "seconds...")
-                import time
-                time.sleep(wait)
-        if scene_text.strip():
-            break
     if not scene_text.strip() and CF_ACCOUNT and CF_TOKEN:
         print("Free Cloudflare Workers AI storyboard fallback.")
         for cf_model in (
