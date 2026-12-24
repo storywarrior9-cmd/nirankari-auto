@@ -1,6 +1,5 @@
 import os, re, requests
 
-API = os.environ.get("GEMINI_API_KEY", "").strip()
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
@@ -31,74 +30,48 @@ def saaf_karo(text):
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
 
-def gemini_call(prompt):
-    data = {"contents": [{"parts": [{"text": prompt}]}]}
-    # Gemini is intentionally disabled. Cloudflare Workers AI is the only hosted AI path.
-    models = []
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
-        for attempt in range(4):
+def free_ai_call(prompt):
+    if not CF_ACCOUNT or not CF_TOKEN:
+        print("Cloudflare free AI credentials missing.")
+        return ""
+    cloudflare_models = ["@cf/google/gemma-4-26b-a4b-it", "@cf/qwen/qwen3.8-27b"]
+    for cf_model in cloudflare_models:
+        print("Trying free Cloudflare text model:", cf_model)
+        cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
+        cf_payload = {
+            "messages": [
+                {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
+                {"role": "user", "content": prompt}
+            ],
+            "max_tokens": 6000,
+            "temperature": 0.7
+        }
+        for attempt in range(3):
             try:
-                r = requests.post(url, json=data, timeout=120)
-                print("GEMINI MODEL:", model, "STATUS:", r.status_code)
-                if r.status_code == 200:
-                    parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    generated = "\n".join(p.get("text", "") for p in parts if p.get("text"))
+                response = requests.post(
+                    cf_url,
+                    headers={"Authorization": "Bearer " + CF_TOKEN},
+                    json=cf_payload,
+                    timeout=180
+                )
+                print("CLOUDFLARE FREE TEXT MODEL:", cf_model, "STATUS:", response.status_code)
+                if response.status_code == 200:
+                    generated = response.json().get("result", {}).get("response", "")
                     if generated.strip():
                         return generated
-                    print("Gemini returned no text; trying next attempt/model.")
                 else:
-                    print(r.text[:500])
-                    if r.status_code not in (429, 500, 502, 503, 504):
+                    body = response.text[:500]
+                    print("CLOUDFLARE TEXT ERROR:", body)
+                    if response.status_code in (402, 429) or ("daily" in body.lower() and "neuron" in body.lower()):
+                        print("Free daily AI allocation exhausted; stopping without paid fallback.")
+                        return ""
+                    if response.status_code not in (408, 425, 500, 502, 503, 504):
                         break
-            except Exception as e:
-                print("GEMINI FAIL:", model, e)
-            if attempt < 3:
-                wait = min(10 * (2 ** attempt), 60)
-                print("Retrying after", wait, "seconds...")
+            except Exception as exc:
+                print("CLOUDFLARE TEXT ERROR:", str(exc)[:400])
+            if attempt < 2:
                 import time
-                time.sleep(wait)
-    # Gemini may be unavailable. Fall back across independent Cloudflare text models.
-    if VTYPE == "long" and CF_ACCOUNT and CF_TOKEN:
-        cloudflare_models = [
-            "@cf/google/gemma-4-26b-a4b-it",
-            "@cf/qwen/qwen3.8-27b",
-        ]
-        for cf_model in cloudflare_models:
-            print("Trying Cloudflare text model:", cf_model)
-            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{cf_model}"
-            cf_payload = {
-                "messages": [
-                    {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
-                    {"role": "user", "content": prompt}
-                ],
-                "max_tokens": 6000,
-                "temperature": 0.7
-            }
-            for attempt in range(3):
-                try:
-                    response = requests.post(
-                        cf_url,
-                        headers={"Authorization": "Bearer " + CF_TOKEN},
-                        json=cf_payload,
-                        timeout=180
-                    )
-                    print("CLOUDFLARE TEXT MODEL:", cf_model, "STATUS:", response.status_code)
-                    if response.status_code == 200:
-                        result = response.json().get("result", {})
-                        generated = result.get("response", "")
-                        if generated.strip():
-                            return generated
-                        print("Cloudflare text response was empty:", str(result)[:400])
-                    else:
-                        print(response.text[:500])
-                        if response.status_code not in (429, 500, 502, 503, 504):
-                            break
-                except Exception as exc:
-                    print("CLOUDFLARE TEXT ERROR:", cf_model, exc)
-                if attempt < 2:
-                    import time
-                    time.sleep(15 * (attempt + 1))
+                time.sleep(15 * (attempt + 1))
     return ""
 
 BASE_RULE = """
@@ -140,8 +113,8 @@ else:
     [geet yahan]
     """
 
-out = gemini_call(PROMPT)
-print("GEMINI RAW:", out[:500])
+out = free_ai_call(PROMPT)
+print("FREE AI RAW:", out[:500])
 
 if not out:
     if VTYPE == "long":

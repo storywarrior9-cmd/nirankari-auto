@@ -9,7 +9,6 @@ import requests
 from PIL import Image, ImageFilter, ImageEnhance, ImageDraw, ImageOps
 
 VTYPE = os.environ.get("VIDEO_TYPE", "short").strip().lower()
-API = os.environ.get("GEMINI_API_KEY", "").strip()
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
@@ -168,61 +167,6 @@ def cloudflare_story_scene(scene_prompt, reference_path=None):
                 import time
                 time.sleep(min(20 * (attempt + 1), 60))
     raise RuntimeError("All Cloudflare image models failed: " + " | ".join(errors[-4:]))
-
-def gemini_image(reference_path, scene_prompt):
-    if not API:
-        return None
-    try:
-        with open(reference_path, "rb") as handle:
-            encoded = base64.b64encode(handle.read()).decode("utf-8")
-        prompt = (
-            "Edit the supplied reference photo into a photorealistic cinematic scene. "
-            "Preserve the woman's identity, face, expression, white clothing and head covering "
-            "as faithfully as possible. Create a story-specific cinematic scene based on: "
-            + scene_prompt
-            + ". Preserve the same central woman's face, age, hairstyle, white attire and head covering "
-              "across every scene. Other recurring characters must remain visually consistent. "
-              "Natural light, realistic perspective. No text, logo, watermark, temple, mandir, "
-              "gurudwara, mosque or church."
-        )
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.5-flash-image:generateContent?key={API}"
-        )
-        request_data = {"contents": [{"parts": [
-            {"text": prompt},
-            {"inline_data": {"mime_type": "image/png", "data": encoded}},
-        ]}]}
-        response = None
-        # Image generation has a stricter rate limit than text. Retry 429/5xx
-        # with long backoff instead of failing on the first busy response.
-        for attempt in range(5):
-            response = requests.post(url, json=request_data, timeout=180)
-            print("GEMINI IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
-            if response.status_code == 200:
-                break
-            if response.status_code not in (429, 500, 502, 503, 504):
-                response.raise_for_status()
-            retry_after = response.headers.get("Retry-After", "").strip()
-            try:
-                wait = max(int(retry_after), min(30 * (attempt + 1), 180))
-            except ValueError:
-                wait = min(30 * (attempt + 1), 180)
-            if attempt < 4:
-                print("Gemini image rate limit/server busy. Waiting", wait, "seconds before retry.")
-                import time
-                time.sleep(wait)
-        response.raise_for_status()
-        payload = response.json()
-        for part in payload.get("candidates", [{}])[0].get("content", {}).get("parts", []):
-            inline = part.get("inline_data") or part.get("inlineData")
-            if inline and inline.get("data"):
-                image = Image.open(BytesIO(base64.b64decode(inline["data"]))).convert("RGB")
-                return image.resize((W, H), Image.LANCZOS)
-        raise RuntimeError("Gemini returned no image data.")
-    except Exception as exc:
-        print("GEMINI IMAGE FAILED:", str(exc)[:500])
-        return None
 
 def cloudflare_reference_scene(reference_path, nature_prompt):
     """Create a cinematic portrait composite while preserving the supplied face."""
