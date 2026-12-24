@@ -84,22 +84,23 @@ def main():
  run(["ffmpeg","-y","-loop","1","-i","shot1.jpg","-i",str(AUDIO),"-t",str(clip),"-vf","scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p","-c:v","libx264","-preset","veryfast","-crf","18","-r","30","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest",str(VIDEO)])
  vdims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0",str(VIDEO)],text=True).strip()
  if vdims!="1080x1920" or not 30<=duration(VIDEO)<=45:stop(f"Rendered Short validation failed ({vdims}, {duration(VIDEO):.1f}s); MP3 retained.")
- clue=re.sub(r"[_-]+"," ",selected.stem);clue=re.sub(r"\\s+"," ",clue).strip()
-  # YouTube autocomplete provides topic ideas; the model must reject unrelated trends.
-  suggestions=[]
-  for seed in [clue, "निरंकारी भजन", "धन निरंकार जी"]:
-   try:
-    sr=requests.get("https://suggestqueries.google.com/complete/search",params={"client":"firefox","ds":"yt","q":seed},timeout=15)
-    sr.raise_for_status()
-    suggestions.extend([str(x).strip() for x in sr.json()[1] if str(x).strip()])
-   except Exception as exc: print("YouTube autocomplete unavailable:",str(exc)[:180])
-  suggestions=list(dict.fromkeys(suggestions))[:20]
-  trend_context="\\n".join(suggestions) if suggestions else "कोई सुझाव उपलब्ध नहीं; केवल मूल गीत के नाम से जुड़े शब्द उपयोग करें।"
-  raw=ai(f"""Generate metadata for a devotional Nirankari song Short. Filename/title clue: {clue}.
+ clue=re.sub(r"[_-]+"," ",selected.stem);clue=re.sub(r"\s+"," ",clue).strip()
+ # YouTube autocomplete provides topic ideas; reject unrelated trends.
+ suggestions=[]
+ for seed in [clue, "निरंकारी भजन", "धन निरंकार जी"]:
+  try:
+   sr=requests.get("https://suggestqueries.google.com/complete/search",params={"client":"firefox","ds":"yt","q":seed},timeout=15)
+   sr.raise_for_status()
+   suggestions.extend([str(x).strip() for x in sr.json()[1] if str(x).strip()])
+  except Exception as exc:
+   print("YouTube autocomplete unavailable:",str(exc)[:180])
+ suggestions=list(dict.fromkeys(suggestions))[:20]
+ trend_context="\n".join(suggestions) if suggestions else "कोई सुझाव उपलब्ध नहीं; केवल मूल गीत के नाम से जुड़े शब्द उपयोग करें।"
+ raw=ai(f"""Generate metadata for a devotional Nirankari song Short. Filename/title clue: {clue}.
 YouTube autocomplete suggestions to consider only when directly relevant: {trend_context}
 Never force a trending keyword that does not fit the actual song. Do not invent lyrics, claims or song themes.
 Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi description with relevant hashtags","tags":["relevant tags"]}}""")
-  m=re.search(r"\{.*\}",raw,re.S)
+ m=re.search(r"\{.*\}",raw,re.S)
  if not m:stop("Free AI metadata JSON invalid; MP3 retained.")
  try:meta=json.loads(m.group(0))
  except Exception:stop("Free AI metadata JSON parse failed; MP3 retained.")
