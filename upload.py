@@ -116,18 +116,31 @@ if "धन निरंकार जी" not in seo_title:
     seo_title += " | धन निरंकार जी"
 seo_title = seo_title[:70].rstrip(" |")
 
+# Curated, correctly spelled Hindi + English channel keywords first.
 base_tags = [
-    "निरंकारी साखी", "धन निरंकार जी", "निरंकारी", "सत्संग",
-    "निरंकारी विचार", "आध्यात्मिक कहानी", "जीवन की सीख",
-    "भक्ति", "Nirankari Sakhi", "Dhan Nirankar Ji", "Nirankari Mission"
+    "धन निरंकार जी", "निरंकारी मिशन", "निरंकारी साखी", "निरंकारी भजन",
+    "निरंकारी", "सत्संग", "सद्गुरु माता जी", "आध्यात्मिक विचार",
+    "भक्ति गीत", "जीवन की सीख", "Nirankari Mission", "Dhan Nirankar Ji",
+    "Nirankari Sakhi", "Nirankari Bhajan"
 ]
 candidate_tags = base_tags + [x["phrase"] for x in relevant_terms]
 
 def sanitize_tag(value):
-    # Keep words (including Hindi letters/marks), spaces, hyphens and apostrophes.
+    # Preserve the complete Devanagari block, including vowel signs and marks.
     value = clean_text(value)
-    value = re.sub(r"[^\w\s\-']", " ", value, flags=re.UNICODE)
+    value = re.sub(r"[^\u0900-\u097F\w\s\-']", " ", value, flags=re.UNICODE)
     return clean_text(value)
+
+def is_readable_tag(tag):
+    words = tag.split()
+    if not words or len(tag) > 80:
+        return False
+    # Reject broken autocomplete/analytics phrases made of scattered single letters.
+    if len(words) >= 3 and sum(len(w) == 1 for w in words) / len(words) > 0.45:
+        return False
+    if re.search(r"(.)\1{4,}", tag):
+        return False
+    return True
 
 tags = []
 seen_tags = set()
@@ -137,7 +150,7 @@ used_units = 0
 for raw_tag in candidate_tags:
     tag = sanitize_tag(raw_tag)
     key = tag.casefold()
-    if not tag or len(tag) > 80 or key in seen_tags:
+    if not is_readable_tag(tag) or key in seen_tags:
         continue
     units = len(tag.encode("utf-16-le")) // 2
     extra = units + (1 if tags else 0)  # comma separator between tags
