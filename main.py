@@ -127,7 +127,7 @@ def gemini_text_call(prompt):
             "parts": [{"text": "Follow the user's Hindi-only instructions exactly. Return only the requested Hindi story content and format."}]
         },
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2200}
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 1050}
     }
     for attempt in range(2):
         try:
@@ -178,7 +178,7 @@ def generate_long_sakhi():
         तुम एक ही मौलिक निरंकारी साखी को छह जुड़े हुए भागों में लिख रहे हो।
         {section}
         {title_instruction}
-        इस भाग में लगभग 240 से 280 हिंदी शब्द हों। कुल कहानी 1500 से 1650 शब्दों की बने।
+        इस भाग में लगभग 190 से 220 हिंदी शब्द हों। कुल कहानी लगभग 1400 से 1650 शब्दों की बने।
         सरल, स्वाभाविक, प्रेमपूर्ण हिंदी और बोलने योग्य संवाद लिखो।
         पिछले भाग की घटनाओं से निरंतरता रखो; पात्रों और स्थानों के नाम न बदलो।
         कोई दोहराव, सूची, टिप्पणी, अंग्रेज़ी या रोमन लिपि नहीं।
@@ -196,13 +196,13 @@ def generate_long_sakhi():
         else:
             part = re.sub(r"^(?:SCRIPT:\s*)", "", part.strip(), flags=re.IGNORECASE)
         part = saaf_karo(part)
-        if len(part.split()) < 150:
+        if len(part.split()) < 120 or len(part.split()) > 360:
             raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to render.")
         pieces.append(part)
     full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\n\n" + "\n\n".join(pieces)
     count = len(full_script.split())
-    if count < 1400 or count > 1900:
-        raise SystemExit(f"Completed Sakhi has {count} words; expected 1400-1900. Refusing to render.")
+    if count < 1200 or count > 2100:
+        raise SystemExit(f"Completed Sakhi has {count} words; expected 1200-2100. Refusing to render.")
     if not full_script.rstrip().endswith("धन निरंकार जी"):
         full_script = full_script.rstrip() + "\n\nधन निरंकार जी"
     return chosen_title, full_script
