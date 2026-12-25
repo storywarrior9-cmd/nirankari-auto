@@ -380,8 +380,8 @@ else:
     # advances to the next approved reference in a deterministic cycle.
     from rembg import remove, new_session
     scene_count = int(os.environ.get("SHORT_SCENE_COUNT", "1"))
-    if scene_count != 1:
-        raise SystemExit("A Short must use exactly one scene and one approved reference image.")
+    if not 5 <= scene_count <= 8:
+        raise SystemExit("A Short must use 5 to 8 changing backgrounds and exactly one approved reference image.")
     reference_index = int(os.environ.get("SHORT_REFERENCE_INDEX", "0")) % len(mata_files)
     reference_path = mata_files[reference_index]
     print("ONE APPROVED REFERENCE FOR THIS SHORT:", reference_path)
