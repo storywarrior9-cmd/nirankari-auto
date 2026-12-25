@@ -184,24 +184,24 @@ def generate_long_sakhi():
     if not generated.strip():
         raise SystemExit("Gemini could not generate the complete Long Sakhi; refusing to publish.")
 
-    title_match = re.search(r"TITLE\\s*:\\s*(.+)", generated)
-    script_match = re.search(r"SCRIPT\\s*:\\s*(.*)", generated, re.DOTALL)
+    title_match = re.search(r"TITLE\s*:\s*(.+)", generated)
+    script_match = re.search(r"SCRIPT\s*:\s*(.*)", generated, re.DOTALL)
     if not title_match or not script_match:
         raise SystemExit("Gemini response is missing TITLE or SCRIPT; refusing to publish.")
 
     chosen_title = saaf_karo(title_match.group(1).strip().splitlines()[0])
     full_script = saaf_karo(script_match.group(1).strip())
     opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
-    full_script = re.sub(r"^साध\\s+संगत\\s+जी[,.।\\s]*", "", full_script)
+    full_script = re.sub(r"^साध\s+संगत\s+जी[,.।\s]*", "", full_script)
     full_script = re.sub(
-        r"^(?:प्यार\\s+से\\s+कहना\\s+)?धन\\s+निरंकार\\s+जी[,.।!\\s]*",
+        r"^(?:प्यार\s+से\s+कहना\s+)?धन\s+निरंकार\s+जी[,.।!\s]*",
         "",
         full_script,
         count=1,
     )
-    full_script = opening + "\\n\\n" + full_script.strip()
+    full_script = opening + "\n\n" + full_script.strip()
     if not full_script.rstrip().endswith("धन निरंकार जी"):
-        full_script = full_script.rstrip() + "\\n\\nधन निरंकार जी"
+        full_script = full_script.rstrip() + "\n\nधन निरंकार जी"
 
     count = len(full_script.split())
     print("LONG SCRIPT WORD COUNT:", count)
