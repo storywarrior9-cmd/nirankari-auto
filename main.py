@@ -86,7 +86,7 @@ TUM SIRF SHUDDH HINDI DEVNAGARI ME LIKHOGE.
 
 if VTYPE == "long":
     PROMPT = BASE_RULE + """
-    Ek original Nirankari Sakhi likho, kam se kam 1400-1600 Hindi shabd. 4-5 minute se lambi natural narration ke liye vistaar se likho.
+    Ek original Nirankari Sakhi likho, kam se kam 1500-1700 Hindi shabd. Kam se kam 9 minute ki natural narration ke liye vistaar se likho.
     - Script ki pehli line bilkul yehi honi chahiye: साध संगत जी, प्यार से कहना धन निरंकार जी।
     - Is pehli line se pehle title ya koi aur text script me nahi aana chahiye.
     - 3 bhaag: dilchasp lekin maryadit shuruaat, kahani ke natural scene aur samvaad, ant me saral jeevan-sandesh.
@@ -160,11 +160,11 @@ if VTYPE == "long":
 
     # Ask the model to expand a short first draft instead of failing the whole run.
     for expansion_attempt in range(1, 4):
-        if word_count >= 1000:
+        if word_count >= 1400:
             break
         print(f"Long Sakhi is {word_count} words; requesting expansion {expansion_attempt}/3.")
         expansion_prompt = BASE_RULE + f"""
-        Neeche di gayi original sakhi ko 1400 se 1600 Hindi shabdon tak swabhavik roop se vistaar do.
+        Neeche di gayi original sakhi ko 1500 se 1700 Hindi shabdon tak swabhavik roop se vistaar do.
         Maujooda kahani, patra, ghatnayein aur seekh wahi rakho. Bevajah dohrav mat karo.
         Kahani ke drishya, prakritik samvaad, bhavna aur jeevan-sandesh ko aur gehra karo.
         Shuruaat bilkul is line se karo: साध संगत जी, प्यार से कहना धन निरंकार जी।
@@ -178,7 +178,7 @@ if VTYPE == "long":
             script = normalize_long_script(expanded)
             word_count = len(script.split())
 
-    if word_count < 1000:
+    if word_count < 1400:
         raise SystemExit(f"Long Sakhi still too short after 3 expansion attempts ({word_count} words); refusing to render.")
     print("LONG SCRIPT WORD COUNT:", word_count)
 
