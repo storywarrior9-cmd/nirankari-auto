@@ -194,10 +194,24 @@ if not upload_url:
     print("UPLOAD START NAHI HUA")
     raise SystemExit(1)
 
-up = requests.put(upload_url, data=video_data, headers={"Content-Type": "video/mp4"})
+up = requests.put(
+    upload_url,
+    data=video_data,
+    headers={"Content-Type": "video/mp4"},
+    timeout=900,
+)
 print("UPLOAD DONE:", up.status_code)
-print(up.text[:500])
-vid = up.json().get("id", "")
+if not up.ok:
+    # Print only the API error body; never print OAuth credentials or upload URL.
+    raise SystemExit("YouTube video upload failed: HTTP %s - %s" % (up.status_code, up.text[:700]))
+try:
+    upload_result = up.json()
+except ValueError:
+    raise SystemExit("YouTube upload returned a non-JSON success response; video ID not confirmed.")
+vid = str(upload_result.get("id", "")).strip()
+if not vid:
+    raise SystemExit("YouTube upload response contained no video ID; refusing to report success.")
+with open("video_id.txt", "w", encoding="utf-8") as result_file:
+    result_file.write(vid)
 print("VIDEO ID:", vid)
-open("video_id.txt", "w").write(vid)
 print("UPLOAD COMPLETE. PRIVACY:", privacy_status, "SCHEDULING: DISABLED")
