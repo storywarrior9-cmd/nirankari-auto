@@ -200,7 +200,7 @@ def generate_long_sakhi():
         word_count = len(part.split())
         if word_count < 100:
             raise SystemExit(f"Sakhi section {index} was too short ({word_count} words); refusing to render.")
-        if word_count > 280:
+        if word_count > 330:
             raise SystemExit(f"Sakhi section {index} was too long ({word_count} words); refusing to render.")
         pieces.append(part)
     full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\n\n" + "\n\n".join(pieces)
