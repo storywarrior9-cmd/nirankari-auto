@@ -127,7 +127,7 @@ def gemini_text_call(prompt):
             "parts": [{"text": "Follow the user's Hindi-only instructions exactly. Return only the requested Hindi story content and format."}]
         },
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 1050}
+        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 500}
     }
     for attempt in range(2):
         try:
@@ -178,7 +178,8 @@ def generate_long_sakhi():
         तुम एक ही मौलिक निरंकारी साखी को छह जुड़े हुए भागों में लिख रहे हो।
         {section}
         {title_instruction}
-        इस भाग में लगभग 190 से 220 हिंदी शब्द हों। कुल कहानी लगभग 1400 से 1650 शब्दों की बने।
+        इस भाग में केवल 180 से 210 हिंदी शब्द लिखो। 210 शब्द से एक भी अधिक नहीं। कुल कहानी लगभग 1200 से 1500 शब्दों की बने।
+        उत्तर छोटा और सीमित रखो। दृश्य-वर्णन, संवाद और घटना को संक्षेप में रखो। कोई अतिरिक्त भूमिका, सारांश या स्पष्टीकरण मत जोड़ो।
         सरल, स्वाभाविक, प्रेमपूर्ण हिंदी और बोलने योग्य संवाद लिखो।
         पिछले भाग की घटनाओं से निरंतरता रखो; पात्रों और स्थानों के नाम न बदलो।
         कोई दोहराव, सूची, टिप्पणी, अंग्रेज़ी या रोमन लिपि नहीं।
@@ -196,8 +197,11 @@ def generate_long_sakhi():
         else:
             part = re.sub(r"^(?:SCRIPT:\s*)", "", part.strip(), flags=re.IGNORECASE)
         part = saaf_karo(part)
-        if len(part.split()) < 120 or len(part.split()) > 360:
-            raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to render.")
+        word_count = len(part.split())
+        if word_count < 100:
+            raise SystemExit(f"Sakhi section {index} was too short ({word_count} words); refusing to render.")
+        if word_count > 280:
+            raise SystemExit(f"Sakhi section {index} was too long ({word_count} words); refusing to render.")
         pieces.append(part)
     full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\n\n" + "\n\n".join(pieces)
     count = len(full_script.split())
