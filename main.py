@@ -120,7 +120,7 @@ def gemini_text_call(prompt):
         return ""
 
     # Gemini is used only for Long Sakhi script writing. Image generation remains separate.
-    model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
+    model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "systemInstruction": {
@@ -187,14 +187,14 @@ def generate_long_sakhi():
         if not part.strip():
             raise SystemExit(f"Gemini could not generate Sakhi section {index}; stopping safely without paid fallback.")
         if index == 1:
-            tm = re.search(r"TITLE:\\s*(.+)", part)
-            sm = re.search(r"SCRIPT:\\s*(.*)", part, re.DOTALL)
+            tm = re.search(r"TITLE:\s*(.+)", part)
+            sm = re.search(r"SCRIPT:\s*(.*)", part, re.DOTALL)
             if not tm or not sm or len(sm.group(1).strip()) < 500:
                 raise SystemExit("First Sakhi section was incomplete or missing TITLE/SCRIPT; refusing to publish.")
             chosen_title = tm.group(1).strip().splitlines()[0]
             part = sm.group(1).strip()
         else:
-            part = re.sub(r"^(?:SCRIPT:\\s*)", "", part.strip(), flags=re.IGNORECASE)
+            part = re.sub(r"^(?:SCRIPT:\s*)", "", part.strip(), flags=re.IGNORECASE)
         part = saaf_karo(part)
         if len(part.split()) < 150:
             raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to render.")
