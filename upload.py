@@ -122,17 +122,33 @@ base_tags = [
     "भक्ति", "Nirankari Sakhi", "Dhan Nirankar Ji", "Nirankari Mission"
 ]
 candidate_tags = base_tags + [x["phrase"] for x in relevant_terms]
+
+def sanitize_tag(value):
+    # Keep words (including Hindi letters/marks), spaces, hyphens and apostrophes.
+    value = clean_text(value)
+    value = re.sub(r"[^\w\s\-']", " ", value, flags=re.UNICODE)
+    return clean_text(value)
+
 tags = []
-used_chars = 0
-for tag in candidate_tags:
-    tag = clean_text(tag)
-    if not tag or len(tag) > 100 or tag.casefold() in {x.casefold() for x in tags}:
+seen_tags = set()
+# YouTube's combined tag limit is 500 characters. Use a conservative 450
+# UTF-16-unit budget (including separators) to avoid API-side invalidTags.
+used_units = 0
+for raw_tag in candidate_tags:
+    tag = sanitize_tag(raw_tag)
+    key = tag.casefold()
+    if not tag or len(tag) > 80 or key in seen_tags:
         continue
-    extra = len(tag) + (1 if tags else 0)
-    if used_chars + extra > 480:
+    units = len(tag.encode("utf-16-le")) // 2
+    extra = units + (1 if tags else 0)  # comma separator between tags
+    if used_units + extra > 450:
         continue
     tags.append(tag)
-    used_chars += extra
+    seen_tags.add(key)
+    used_units += extra
+
+print("SEO TAG COUNT:", len(tags), "TAG UTF16 UNITS:", used_units, "/ 450")
+print("SEO TAGS:", tags)
 
 # Story-specific description: context, summary, takeaway, search phrases and hashtags.
 keyword_line = " • ".join(x["phrase"] for x in relevant_terms[:8])
