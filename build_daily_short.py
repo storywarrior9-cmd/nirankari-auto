@@ -72,7 +72,7 @@ def normalize_video_tags(raw_tags):
  ]
  tags=[]; seen=set(); used=0
  for raw in fixed + (raw_tags if isinstance(raw_tags,list) else []):
-  tag=re.sub(r"[^\\u0900-\\u097F\\w\\s\\-']", " ", str(raw), flags=re.UNICODE)
+  tag=re.sub(r"[^\u0900-\u097F\w\s\-']", " ", str(raw), flags=re.UNICODE)
   tag=" ".join(tag.split()).strip()
   words=tag.split()
   if not tag or len(tag)>80 or (len(words)>=3 and sum(len(w)==1 for w in words)/len(words)>0.45):
