@@ -179,7 +179,8 @@ print("SEO ANALYTICS AVAILABLE:", analytics_ok)
 print("SEO ANALYTICS TERMS:", [(x["phrase"], x["views"]) for x in relevant_terms[:15]])
 print("SEO AUTOCOMPLETE COUNT:", len(autocomplete_terms))
 print("SEO TITLE:", seo_title)
-print("SEO TAG COUNT:", len(tags), "TAG CHARACTERS:", used_chars)
+print("SEO TAG COUNT:", len(tags), "TAG UTF16 UNITS:", used_units, "/ 450")
+print("SEO TAGS:", tags)
 print("SEO DESCRIPTION CHARACTERS:", len(desc))
 # All releases remain Unlisted until the owner explicitly changes this code.
 privacy_status = "unlisted"
