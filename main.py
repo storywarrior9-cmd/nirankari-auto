@@ -43,16 +43,16 @@ def free_ai_call(prompt):
                 {"role": "system", "content": "Follow the user's Hindi-only instructions exactly. Return a title and complete script in the requested format."},
                 {"role": "user", "content": prompt}
             ],
-            "max_tokens": 6000,
+            "max_tokens": 1800,
             "temperature": 0.7
         }
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 response = requests.post(
                     cf_url,
                     headers={"Authorization": "Bearer " + CF_TOKEN},
                     json=cf_payload,
-                    timeout=180
+                    timeout=120
                 )
                 print("CLOUDFLARE FREE TEXT MODEL:", cf_model, "STATUS:", response.status_code)
                 if response.status_code == 200:
@@ -69,7 +69,7 @@ def free_ai_call(prompt):
                         break
             except Exception as exc:
                 print("CLOUDFLARE TEXT ERROR:", str(exc)[:400])
-            if attempt < 2:
+            if attempt < 1:
                 import time
                 time.sleep(15 * (attempt + 1))
     return ""
@@ -113,7 +113,59 @@ else:
     [geet yahan]
     """
 
-out = free_ai_call(PROMPT)
+def generate_long_sakhi():
+    # Six short, independently validated sections avoid one oversized AI response.
+    sections = [
+        "भाग १: एक आकर्षक, मर्यादित और भावनात्मक शुरुआत; मुख्य पात्र और उसकी परिस्थिति का परिचय।",
+        "भाग २: पात्र के जीवन की पहली घटना और उससे जुड़ा स्वाभाविक संवाद।",
+        "भाग ३: कठिन परिस्थिति, मन का द्वंद्व और परिवार/समाज के साथ बातचीत।",
+        "भाग ४: निरंकार की याद, प्रेम, सेवा और विनम्रता से जुड़ा अनुभव; कोई चमत्कार या झूठा दावा नहीं।",
+        "भाग ५: कहानी का समाधान, पात्रों के व्यवहार में स्वाभाविक बदलाव और भावपूर्ण संवाद।",
+        "भाग ६: कहानी का सहज समापन, व्यावहारिक जीवन-संदेश और अंतिम पंक्ति धन निरंकार जी।",
+    ]
+    pieces = []
+    chosen_title = ""
+    for index, section in enumerate(sections, start=1):
+        print(f"Generating Sakhi section {index}/6 with free Cloudflare AI.")
+        title_instruction = "पहले TITLE: के बाद 3 से 7 शब्दों का मौलिक शीर्षक लिखो। फिर SCRIPT: लिखकर भाग लिखो।" if index == 1 else "केवल इस भाग की कहानी लिखो; शीर्षक या भूमिका दोबारा मत लिखो।"
+        part_prompt = BASE_RULE + f"""
+        तुम एक ही मौलिक निरंकारी साखी को छह जुड़े हुए भागों में लिख रहे हो।
+        {section}
+        {title_instruction}
+        इस भाग में लगभग 240 से 280 हिंदी शब्द हों। कुल कहानी 1500 से 1650 शब्दों की बने।
+        सरल, स्वाभाविक, प्रेमपूर्ण हिंदी और बोलने योग्य संवाद लिखो।
+        पिछले भाग की घटनाओं से निरंतरता रखो; पात्रों और स्थानों के नाम न बदलो।
+        कोई दोहराव, सूची, टिप्पणी, अंग्रेज़ी या रोमन लिपि नहीं।
+        """
+        part = free_ai_call(part_prompt)
+        if not part.strip():
+            raise SystemExit(f"Cloudflare free AI could not generate Sakhi section {index}; stopping safely.")
+        if index == 1:
+            tm = re.search(r"TITLE:\s*(.+)", part)
+            sm = re.search(r"SCRIPT:\s*(.*)", part, re.DOTALL)
+            if not tm or not sm or len(sm.group(1).strip()) < 500:
+                raise SystemExit("First Sakhi section was incomplete or missing TITLE/SCRIPT; refusing to publish.")
+            chosen_title = tm.group(1).strip().splitlines()[0]
+            part = sm.group(1).strip()
+        else:
+            part = re.sub(r"^(?:SCRIPT:\s*)", "", part.strip(), flags=re.IGNORECASE)
+        part = saaf_karo(part)
+        if len(part.split()) < 150:
+            raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to publish.")
+        pieces.append(part)
+    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\\n\\n" + "\\n\\n".join(pieces)
+    count = len(full_script.split())
+    if count < 1400 or count > 1900:
+        raise SystemExit(f"Completed Sakhi has {count} words; expected 1400-1900. Refusing to render.")
+    if not full_script.rstrip().endswith("धन निरंकार जी"):
+        full_script = full_script.rstrip() + "\\n\\nधन निरंकार जी"
+    return chosen_title, full_script
+
+if VTYPE == "long":
+    title, script = generate_long_sakhi()
+    out = "TITLE: " + title + "\\nSCRIPT:\\n" + script
+else:
+    out = free_ai_call(PROMPT)
 print("FREE AI RAW:", out[:500])
 
 if not out:
@@ -158,28 +210,8 @@ if VTYPE == "long":
     script = normalize_long_script(script)
     word_count = len(script.split())
 
-    # Ask the model to expand a short first draft instead of failing the whole run.
-    for expansion_attempt in range(1, 4):
-        if word_count >= 1400:
-            break
-        print(f"Long Sakhi is {word_count} words; requesting expansion {expansion_attempt}/3.")
-        expansion_prompt = BASE_RULE + f"""
-        Neeche di gayi original sakhi ko 1500 se 1700 Hindi shabdon tak swabhavik roop se vistaar do.
-        Maujooda kahani, patra, ghatnayein aur seekh wahi rakho. Bevajah dohrav mat karo.
-        Kahani ke drishya, prakritik samvaad, bhavna aur jeevan-sandesh ko aur gehra karo.
-        Shuruaat bilkul is line se karo: साध संगत जी, प्यार से कहना धन निरंकार जी।
-        Ant me likho: धन निरंकार जी
-        Sirf poori SCRIPT do, TITLE ya koi vyakhya nahi.
-        Vartaman script:
-        {script}
-        """
-        expanded = free_ai_call(expansion_prompt)
-        if expanded.strip():
-            script = normalize_long_script(expanded)
-            word_count = len(script.split())
-
     if word_count < 1400:
-        raise SystemExit(f"Long Sakhi still too short after 3 expansion attempts ({word_count} words); refusing to render.")
+        raise SystemExit(f"Long Sakhi is too short ({word_count} words); refusing to render.")
     print("LONG SCRIPT WORD COUNT:", word_count)
 
 print("FINAL TITLE:", title)
