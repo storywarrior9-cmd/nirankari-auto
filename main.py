@@ -199,7 +199,7 @@ def generate_long_sakhi():
         if len(part.split()) < 150:
             raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to render.")
         pieces.append(part)
-    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\\n\\n" + "\\n\\n".join(pieces)
+    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\\n\\n" + "\n\n".join(pieces)
     count = len(full_script.split())
     if count < 1400 or count > 1900:
         raise SystemExit(f"Completed Sakhi has {count} words; expected 1400-1900. Refusing to render.")
@@ -212,11 +212,11 @@ if VTYPE == "long":
     out = "TITLE: " + title + "\nSCRIPT:\n" + script
 else:
     out = free_ai_call(PROMPT)
-print("FREE AI RAW:", out[:500])
+print("SCRIPT GENERATION RAW:", out[:500])
 
 if not out:
     if VTYPE == "long":
-        raise SystemExit("Cloudflare free AI generated the Long Sakhi. Refusing to publish a fallback.")
+        raise SystemExit("Gemini could not generate the Long Sakhi. Refusing to publish a fallback.")
     else:
         out = "TITLE: धन निरंकार जी | मन को शांति देने वाला गीत\nSCRIPT:\nधन निरंकार जी, धन निरंकार जी,\nमन में बस जाए तेरा नाम।\nप्रेम से जो तुझे पुकारे,\nमिल जाए उसको सुख धाम।\nधन निरंकार जी।"
 
