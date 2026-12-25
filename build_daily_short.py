@@ -63,9 +63,33 @@ def existing_video(tok,fp):
   for x in v.json().get("items",[]):
    if f"source-sha256:{fp}" in x.get("snippet",{}).get("description",""):return x["id"]
  return None
+def normalize_video_tags(raw_tags):
+ # Curated terms are always preferred; generated/search phrases are optional.
+ fixed = [
+  "धन निरंकार जी", "निरंकारी मिशन", "निरंकारी भजन", "निरंकारी",
+  "सत्संग", "सद्गुरु माता जी", "भक्ति गीत", "आध्यात्मिक विचार",
+  "Nirankari Mission", "Dhan Nirankar Ji", "Nirankari Bhajan"
+ ]
+ tags=[]; seen=set(); used=0
+ for raw in fixed + (raw_tags if isinstance(raw_tags,list) else []):
+  tag=re.sub(r"[^\\u0900-\\u097F\\w\\s\\-']", " ", str(raw), flags=re.UNICODE)
+  tag=" ".join(tag.split()).strip()
+  words=tag.split()
+  if not tag or len(tag)>80 or (len(words)>=3 and sum(len(w)==1 for w in words)/len(words)>0.45):
+   continue
+  key=tag.casefold()
+  if key in seen: continue
+  units=len(tag.encode("utf-16-le"))//2
+  extra=units+(1 if tags else 0)
+  if used+extra>450: continue
+  tags.append(tag); seen.add(key); used+=extra
+ print("SHORT TAG COUNT:",len(tags),"UTF16 UNITS:",used,"/ 450")
+ print("SHORT TAGS:",tags)
+ return tags
+
 def upload(tok,meta):
  h={"Authorization":"Bearer "+tok,"Content-Type":"application/json"}
- r=requests.post("https://www.googleapis.com/upload/youtube/v3/videos",params={"uploadType":"resumable","part":"snippet,status"},headers=h,json={"snippet":{"title":meta["title"][:100],"description":meta["description"][:4900],"tags":meta["tags"][:30],"categoryId":"22","defaultLanguage":"hi"},"status":{"privacyStatus":"unlisted","selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}},timeout=45)
+ r=requests.post("https://www.googleapis.com/upload/youtube/v3/videos",params={"uploadType":"resumable","part":"snippet,status"},headers=h,json={"snippet":{"title":meta["title"][:100],"description":meta["description"][:4900],"tags":normalize_video_tags(meta.get("tags", [])),"categoryId":"22","defaultLanguage":"hi"},"status":{"privacyStatus":"unlisted","selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}},timeout=45)
  if not r.ok:stop(f"YouTube upload initialization failed HTTP {r.status_code}; MP3 retained.")
  loc=r.headers.get("Location")
  if not loc:stop("YouTube resumable upload URL missing; MP3 retained.")
