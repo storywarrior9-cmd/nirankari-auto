@@ -127,7 +127,7 @@ def gemini_text_call(prompt):
             "parts": [{"text": "Follow the user's Hindi-only instructions exactly. Return only the requested Hindi story content and format."}]
         },
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 350}
+        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 4096}
     }
     for attempt in range(2):
         try:
@@ -161,54 +161,52 @@ def gemini_text_call(prompt):
 
 
 def generate_long_sakhi():
-    sections = [
-        "भाग १: एक आकर्षक, मर्यादित और भावनात्मक शुरुआत; मुख्य पात्र और उसकी परिस्थिति का परिचय।",
-        "भाग २: पात्र के जीवन की पहली घटना और उससे जुड़ा स्वाभाविक संवाद।",
-        "भाग ३: कठिन परिस्थिति, मन का द्वंद्व और परिवार/समाज के साथ बातचीत।",
-        "भाग ४: निरंकार की याद, प्रेम, सेवा और विनम्रता से जुड़ा अनुभव; कोई चमत्कार या झूठा दावा नहीं।",
-        "भाग ५: कहानी का समाधान, पात्रों के व्यवहार में स्वाभाविक बदलाव और भावपूर्ण संवाद।",
-        "भाग ६: कहानी का सहज समापन, व्यावहारिक जीवन-संदेश और अंतिम पंक्ति धन निरंकार जी।",
-    ]
-    pieces = []
-    chosen_title = ""
-    for index, section in enumerate(sections, start=1):
-        print(f"Generating Sakhi section {index}/6 with Gemini.")
-        title_instruction = "पहले TITLE: के बाद 3 से 7 शब्दों का मौलिक शीर्षक लिखो। फिर SCRIPT: लिखकर भाग लिखो।" if index == 1 else "केवल इस भाग की कहानी लिखो; शीर्षक या भूमिका दोबारा मत लिखो।"
-        part_prompt = BASE_RULE + f"""
-        तुम एक ही मौलिक निरंकारी साखी को छह जुड़े हुए भागों में लिख रहे हो।
-        {section}
-        {title_instruction}
-        इस भाग में केवल 180 से 210 हिंदी शब्द लिखो। 210 शब्द से एक भी अधिक नहीं। कुल कहानी लगभग 1200 से 1500 शब्दों की बने।
-        उत्तर छोटा और सीमित रखो। दृश्य-वर्णन, संवाद और घटना को संक्षेप में रखो। कोई अतिरिक्त भूमिका, सारांश या स्पष्टीकरण मत जोड़ो।
-        सरल, स्वाभाविक, प्रेमपूर्ण हिंदी और बोलने योग्य संवाद लिखो।
-        पिछले भाग की घटनाओं से निरंतरता रखो; पात्रों और स्थानों के नाम न बदलो।
-        कोई दोहराव, सूची, टिप्पणी, अंग्रेज़ी या रोमन लिपि नहीं।
-        """
-        part = gemini_text_call(part_prompt)
-        if not part.strip():
-            raise SystemExit(f"Gemini could not generate Sakhi section {index}; stopping safely without paid fallback.")
-        if index == 1:
-            tm = re.search(r"TITLE:\s*(.+)", part)
-            sm = re.search(r"SCRIPT:\s*(.*)", part, re.DOTALL)
-            if not tm or not sm or len(sm.group(1).strip()) < 500:
-                raise SystemExit("First Sakhi section was incomplete or missing TITLE/SCRIPT; refusing to publish.")
-            chosen_title = tm.group(1).strip().splitlines()[0]
-            part = sm.group(1).strip()
-        else:
-            part = re.sub(r"^(?:SCRIPT:\s*)", "", part.strip(), flags=re.IGNORECASE)
-        part = saaf_karo(part)
-        word_count = len(part.split())
-        if word_count < 100:
-            raise SystemExit(f"Sakhi section {index} was too short ({word_count} words); refusing to render.")
-        if word_count > 330:
-            raise SystemExit(f"Sakhi section {index} was too long ({word_count} words); refusing to render.")
-        pieces.append(part)
-    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\n\n" + "\n\n".join(pieces)
-    count = len(full_script.split())
-    if count < 1200 or count > 2100:
-        raise SystemExit(f"Completed Sakhi has {count} words; expected 1200-2100. Refusing to render.")
+    print("Generating the complete Long Sakhi in ONE Gemini request.")
+    one_shot_prompt = BASE_RULE + """
+    एक पूरी, मौलिक निरंकारी साखी एक ही बार में लिखो। इसे भागों, अध्यायों या अलग-अलग संदेशों में मत बाँटो।
+    कहानी की शुरुआत से लेकर स्वाभाविक अंत तक पूरी कथा एक ही उत्तर में लिखो।
+    लक्ष्य: लगभग 1200 से 1400 हिंदी शब्द, ताकि सामान्य धीमी narration में लगभग 8 से 9 मिनट का वीडियो बने।
+    शब्दों की संख्या पूरी करने के लिए दोहराव या अनावश्यक बातें मत जोड़ना। कहानी जहाँ स्वाभाविक रूप से पूरी हो, वहीं समाप्त करना।
+    पहले एक छोटा, सटीक शीर्षक दो। उसके बाद पूरी कहानी लिखो।
+    - Script की पहली पंक्ति बिल्कुल यह हो: साध संगत जी, प्यार से कहना धन निरंकार जी।
+    - एक स्पष्ट मुख्य पात्र, स्वाभाविक घटनाएँ, भावपूर्ण संवाद और सहज कथा-प्रवाह रखो।
+    - शुरुआत आकर्षक हो, बीच में कहानी का भावनात्मक मोड़ हो और अंत में सरल, व्यावहारिक जीवन-संदेश हो।
+    - कहानी को कृत्रिम रूप से खींचना नहीं और बीच में अधूरा छोड़ना नहीं।
+    - कोई झूठा इतिहास, मनगढ़ंत उद्धरण, चमत्कार या मिशन का आधिकारिक दावा मत करना।
+    - अंत में आखिरी पंक्ति: धन निरंकार जी
+    उत्तर में केवल यही format रखो:
+    TITLE: शीर्षक
+    SCRIPT:
+    साध संगत जी, प्यार से कहना धन निरंकार जी।
+    पूरी साखी...
+    """
+    generated = gemini_text_call(one_shot_prompt)
+    if not generated.strip():
+        raise SystemExit("Gemini could not generate the complete Long Sakhi; refusing to publish.")
+
+    title_match = re.search(r"TITLE\\s*:\\s*(.+)", generated)
+    script_match = re.search(r"SCRIPT\\s*:\\s*(.*)", generated, re.DOTALL)
+    if not title_match or not script_match:
+        raise SystemExit("Gemini response is missing TITLE or SCRIPT; refusing to publish.")
+
+    chosen_title = saaf_karo(title_match.group(1).strip().splitlines()[0])
+    full_script = saaf_karo(script_match.group(1).strip())
+    opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
+    full_script = re.sub(r"^साध\\s+संगत\\s+जी[,.।\\s]*", "", full_script)
+    full_script = re.sub(
+        r"^(?:प्यार\\s+से\\s+कहना\\s+)?धन\\s+निरंकार\\s+जी[,.।!\\s]*",
+        "",
+        full_script,
+        count=1,
+    )
+    full_script = opening + "\\n\\n" + full_script.strip()
     if not full_script.rstrip().endswith("धन निरंकार जी"):
-        full_script = full_script.rstrip() + "\n\nधन निरंकार जी"
+        full_script = full_script.rstrip() + "\\n\\nधन निरंकार जी"
+
+    count = len(full_script.split())
+    print("LONG SCRIPT WORD COUNT:", count)
+    if count < 1000 or count > 1700:
+        raise SystemExit(f"Complete Sakhi has {count} words; expected 1000-1700. Refusing to render.")
     return chosen_title, full_script
 
 if VTYPE == "long":
@@ -260,7 +258,7 @@ if VTYPE == "long":
     script = normalize_long_script(script)
     word_count = len(script.split())
 
-    if word_count < 1400:
+    if word_count < 1000:
         raise SystemExit(f"Long Sakhi is too short ({word_count} words); refusing to render.")
     print("LONG SCRIPT WORD COUNT:", word_count)
 
