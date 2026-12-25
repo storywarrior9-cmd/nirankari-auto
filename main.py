@@ -113,8 +113,54 @@ else:
     [geet yahan]
     """
 
+def gemini_text_call(prompt):
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        print("GEMINI_API_KEY is missing; refusing to use Cloudflare for Long Sakhi text.")
+        return ""
+
+    # Gemini is used only for Long Sakhi script writing. Image generation remains separate.
+    model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload = {
+        "systemInstruction": {
+            "parts": [{"text": "Follow the user's Hindi-only instructions exactly. Return only the requested Hindi story content and format."}]
+        },
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2200}
+    }
+    for attempt in range(2):
+        try:
+            response = requests.post(
+                url,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json=payload,
+                timeout=120
+            )
+            print("GEMINI TEXT MODEL:", model, "STATUS:", response.status_code)
+            if response.status_code == 200:
+                data = response.json()
+                candidates = data.get("candidates", [])
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    generated = "\n".join(p.get("text", "") for p in parts if p.get("text"))
+                    if generated.strip():
+                        return generated
+                print("Gemini returned an empty response.")
+            else:
+                print("GEMINI TEXT ERROR:", response.text[:500])
+                # No paid provider or Cloudflare text fallback. Stop on quota/auth errors.
+                if response.status_code in (400, 401, 403, 404, 429):
+                    return ""
+        except Exception as exc:
+            print("GEMINI TEXT ERROR:", str(exc)[:400])
+        if attempt < 1:
+            import time
+            time.sleep(10)
+    return ""
+
+
 def generate_long_sakhi():
-    # Six short, independently validated sections avoid one oversized AI response.
     sections = [
         "भाग १: एक आकर्षक, मर्यादित और भावनात्मक शुरुआत; मुख्य पात्र और उसकी परिस्थिति का परिचय।",
         "भाग २: पात्र के जीवन की पहली घटना और उससे जुड़ा स्वाभाविक संवाद।",
@@ -126,7 +172,7 @@ def generate_long_sakhi():
     pieces = []
     chosen_title = ""
     for index, section in enumerate(sections, start=1):
-        print(f"Generating Sakhi section {index}/6 with free Cloudflare AI.")
+        print(f"Generating Sakhi section {index}/6 with Gemini.")
         title_instruction = "पहले TITLE: के बाद 3 से 7 शब्दों का मौलिक शीर्षक लिखो। फिर SCRIPT: लिखकर भाग लिखो।" if index == 1 else "केवल इस भाग की कहानी लिखो; शीर्षक या भूमिका दोबारा मत लिखो।"
         part_prompt = BASE_RULE + f"""
         तुम एक ही मौलिक निरंकारी साखी को छह जुड़े हुए भागों में लिख रहे हो।
@@ -137,28 +183,28 @@ def generate_long_sakhi():
         पिछले भाग की घटनाओं से निरंतरता रखो; पात्रों और स्थानों के नाम न बदलो।
         कोई दोहराव, सूची, टिप्पणी, अंग्रेज़ी या रोमन लिपि नहीं।
         """
-        part = free_ai_call(part_prompt)
+        part = gemini_text_call(part_prompt)
         if not part.strip():
-            raise SystemExit(f"Cloudflare free AI could not generate Sakhi section {index}; stopping safely.")
+            raise SystemExit(f"Gemini could not generate Sakhi section {index}; stopping safely without paid fallback.")
         if index == 1:
-            tm = re.search(r"TITLE:\s*(.+)", part)
-            sm = re.search(r"SCRIPT:\s*(.*)", part, re.DOTALL)
+            tm = re.search(r"TITLE:\\s*(.+)", part)
+            sm = re.search(r"SCRIPT:\\s*(.*)", part, re.DOTALL)
             if not tm or not sm or len(sm.group(1).strip()) < 500:
                 raise SystemExit("First Sakhi section was incomplete or missing TITLE/SCRIPT; refusing to publish.")
             chosen_title = tm.group(1).strip().splitlines()[0]
             part = sm.group(1).strip()
         else:
-            part = re.sub(r"^(?:SCRIPT:\s*)", "", part.strip(), flags=re.IGNORECASE)
+            part = re.sub(r"^(?:SCRIPT:\\s*)", "", part.strip(), flags=re.IGNORECASE)
         part = saaf_karo(part)
         if len(part.split()) < 150:
-            raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to publish.")
+            raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to render.")
         pieces.append(part)
-    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\n\n" + "\n\n".join(pieces)
+    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\\n\\n" + "\\n\\n".join(pieces)
     count = len(full_script.split())
     if count < 1400 or count > 1900:
         raise SystemExit(f"Completed Sakhi has {count} words; expected 1400-1900. Refusing to render.")
     if not full_script.rstrip().endswith("धन निरंकार जी"):
-        full_script = full_script.rstrip() + "\n\nधन निरंकार जी"
+        full_script = full_script.rstrip() + "\\n\\nधन निरंकार जी"
     return chosen_title, full_script
 
 if VTYPE == "long":
