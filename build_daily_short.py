@@ -52,14 +52,28 @@ def token():
  return r.json()["access_token"]
 def existing_video(tok,fp):
  h={"Authorization":"Bearer "+tok}
- c=requests.get("https://www.googleapis.com/youtube/v3/channels",params={"part":"contentDetails","mine":"true"},headers=h,timeout=30);c.raise_for_status()
+ c=requests.get("https://www.googleapis.com/youtube/v3/channels",params={"part":"contentDetails","mine":"true"},headers=h,timeout=30)
+ # Channel/playlist lookup needs youtube.readonly, which may not be present
+ # on an upload-only OAuth token. Do not block a valid upload on that check.
+ if c.status_code==403:
+  print("YouTube duplicate lookup unavailable (403; youtube.readonly scope missing). Proceeding with upload; upload itself still requires confirmation.")
+  return None
+ c.raise_for_status()
  items=c.json().get("items",[])
  if not items:return None
  plid=items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
- p=requests.get("https://www.googleapis.com/youtube/v3/playlistItems",params={"part":"contentDetails","playlistId":plid,"maxResults":50},headers=h,timeout=30);p.raise_for_status()
+ p=requests.get("https://www.googleapis.com/youtube/v3/playlistItems",params={"part":"contentDetails","playlistId":plid,"maxResults":50},headers=h,timeout=30)
+ if p.status_code==403:
+  print("YouTube uploads-playlist lookup unavailable (403). Proceeding with upload.")
+  return None
+ p.raise_for_status()
  ids=[x["contentDetails"]["videoId"] for x in p.json().get("items",[])]
  for i in range(0,len(ids),50):
-  v=requests.get("https://www.googleapis.com/youtube/v3/videos",params={"part":"snippet","id":",".join(ids[i:i+50])},headers=h,timeout=30);v.raise_for_status()
+  v=requests.get("https://www.googleapis.com/youtube/v3/videos",params={"part":"snippet","id":",".join(ids[i:i+50])},headers=h,timeout=30)
+  if v.status_code==403:
+   print("YouTube video lookup unavailable (403). Proceeding with upload.")
+   return None
+  v.raise_for_status()
   for x in v.json().get("items",[]):
    if f"source-sha256:{fp}" in x.get("snippet",{}).get("description",""):return x["id"]
  return None
