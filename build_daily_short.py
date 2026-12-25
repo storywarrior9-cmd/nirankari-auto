@@ -17,22 +17,32 @@ def ai(prompt):
  errors=[]
  for model in ["@cf/google/gemma-4-26b-a4b-it","@cf/qwen/qwen3.8-27b"]:
   url=f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
-  for attempt in range(3):
+  for attempt in range(2):
    try:
-    r=requests.post(url,headers={"Authorization":"Bearer "+CF_TOKEN},json={"messages":[{"role":"system","content":"Return accurate Hindi devotional YouTube metadata as valid JSON. Do not invent song contents or use unrelated trends."},{"role":"user","content":prompt}],"max_tokens":1200,"temperature":0.4},timeout=120)
+    r=requests.post(url,headers={"Authorization":"Bearer "+CF_TOKEN},json={"messages":[{"role":"system","content":"Return accurate Hindi devotional YouTube metadata as valid JSON. Do not invent song contents or use unrelated trends."},{"role":"user","content":prompt}],"max_tokens":1200,"temperature":0.3},timeout=120)
     print("FREE AI",model,"HTTP",r.status_code)
     if r.status_code==200:
-     out=r.json().get("result",{}).get("response","").strip()
-     if out:return out
+     payload=r.json()
+     result=payload.get("result") or {}
+     out=result.get("response") or result.get("output") or result.get("text") or ""
+     if isinstance(out,list):
+      out=" ".join(str(x.get("text","") if isinstance(x,dict) else x) for x in out)
+     if not out and isinstance(result.get("choices"),list) and result["choices"]:
+      out=result["choices"][0].get("message",{}).get("content","")
+     if str(out).strip():
+      print("FREE AI METADATA TEXT RECEIVED:",len(str(out)))
+      return str(out).strip()
+     errors.append(f"{model}: HTTP 200 but response text was empty (result keys: {','.join(result.keys())})")
     else:
      errors.append(f"{model} HTTP {r.status_code}: {r.text[:250]}")
      if r.status_code in (402,429) or ("daily" in r.text.lower() and "neuron" in r.text.lower()):
       stop("Cloudflare free daily quota exhausted. MP3 retained; retry next day. No paid fallback.")
      if r.status_code not in (408,425,500,502,503,504):break
    except SystemExit: raise
-   except Exception as e: errors.append(str(e))
-   if attempt<2:time.sleep(10*(attempt+1))
- stop("Free AI metadata generation failed; MP3 retained. "+" | ".join(errors[-3:]))
+   except Exception as e: errors.append(f"{model}: {e}")
+   if attempt<1:time.sleep(8)
+ print("AI METADATA UNAVAILABLE; using truthful filename-based metadata. "+" | ".join(errors[-4:]))
+ return ""
 def token():
  if not all([CID,CSEC,REFRESH]):stop("YouTube OAuth secrets missing; MP3 retained.")
  r=requests.post("https://oauth2.googleapis.com/token",data={"client_id":CID,"client_secret":CSEC,"refresh_token":REFRESH,"grant_type":"refresh_token"},timeout=30)
@@ -100,13 +110,38 @@ def main():
 YouTube autocomplete suggestions to consider only when directly relevant: {trend_context}
 Never force a trending keyword that does not fit the actual song. Do not invent lyrics, claims or song themes.
 Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi description with relevant hashtags","tags":["relevant tags"]}}""")
- m=re.search(r"\{.*\}",raw,re.S)
- if not m:stop("Free AI metadata JSON invalid; MP3 retained.")
- try:meta=json.loads(m.group(0))
- except Exception:stop("Free AI metadata JSON parse failed; MP3 retained.")
- title=str(meta.get("title","")).strip();desc=str(meta.get("description","")).strip();tags=[str(x).strip() for x in meta.get("tags",[]) if str(x).strip()]
- if not title or not desc:stop("Free AI metadata incomplete; MP3 retained.")
- desc=(desc+f"\n\nsource-sha256:{fp}")[:4900];tok=token()
+ meta=None
+ if raw:
+  # Accept plain JSON, fenced JSON, or a short surrounding explanation.
+  cleaned=re.sub(r"^\s*```(?:json)?|\s*```\s*$","",raw.strip(),flags=re.I)
+  match=re.search(r"\{[\s\S]*\}",cleaned)
+  if match:
+   try:meta=json.loads(match.group(0))
+   except Exception as exc:print("AI metadata JSON parse warning:",str(exc)[:160])
+ if not isinstance(meta,dict):
+  print("Using deterministic filename-based SEO metadata; no song details invented.")
+  display=re.sub(r"\s+"," ",clue).strip()
+  display=re.sub(r"(?i)\b(heartmula|com|mp3|audio|final|track)\b","",display).strip(" _-|")
+  if not display:display="निरंकारी भजन"
+  title=(display[:52].strip()+" | निरंकारी भजन")[:70]
+  desc=(f"धन निरंकार जी 🙏\n\n{display} — एक निरंकारी भक्ति गीत।\n\n"
+        "सुनें, मनन करें और संगत के साथ साझा करें।\n\n"
+        "#धननिरंकारजी #निरंकारीभजन #भक्ति #सत्संग")
+  tags=["धन निरंकार जी","निरंकारी भजन","निरंकारी","भक्ति गीत","सत्संग","Nirankari Bhajan"]
+ else:
+  title=str(meta.get("title","")).strip()
+  desc=str(meta.get("description","")).strip()
+  raw_tags=meta.get("tags",[])
+  tags=[str(x).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags,list) else []
+  if not title or not desc:
+   print("AI metadata fields incomplete; using filename-based metadata.")
+   display=re.sub(r"\s+"," ",clue).strip() or "निरंकारी भजन"
+   title=(display[:52].strip()+" | निरंकारी भजन")[:70]
+   desc=f"धन निरंकार जी 🙏\n\n{display} — एक निरंकारी भक्ति गीत।\n\n#धननिरंकारजी #निरंकारीभजन #भक्ति"
+   tags=["धन निरंकार जी","निरंकारी भजन","भक्ति गीत","सत्संग"]
+ title=re.sub(r"\s+"," ",title)[:70].strip()
+ desc=(desc+f"\n\nsource-sha256:{fp}")[:4900]
+ tok=token()
  vid=existing_video(tok,fp) or upload(tok,{"title":title,"description":desc,"tags":tags})
  state.setdefault("processed",{})[fp]={"file":selected.name,"video_id":vid};state["next_reference_index"]=(idx+1)%10
  STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
