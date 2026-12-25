@@ -127,7 +127,7 @@ def gemini_text_call(prompt):
             "parts": [{"text": "Follow the user's Hindi-only instructions exactly. Return only the requested Hindi story content and format."}]
         },
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 500}
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 350}
     }
     for attempt in range(2):
         try:
