@@ -199,12 +199,12 @@ def generate_long_sakhi():
         if len(part.split()) < 150:
             raise SystemExit(f"Sakhi section {index} was too short ({len(part.split())} words); refusing to render.")
         pieces.append(part)
-    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\\n\\n" + "\n\n".join(pieces)
+    full_script = "साध संगत जी, प्यार से कहना धन निरंकार जी।\n\n" + "\n\n".join(pieces)
     count = len(full_script.split())
     if count < 1400 or count > 1900:
         raise SystemExit(f"Completed Sakhi has {count} words; expected 1400-1900. Refusing to render.")
     if not full_script.rstrip().endswith("धन निरंकार जी"):
-        full_script = full_script.rstrip() + "\\n\\nधन निरंकार जी"
+        full_script = full_script.rstrip() + "\n\nधन निरंकार जी"
     return chosen_title, full_script
 
 if VTYPE == "long":
