@@ -124,12 +124,31 @@ def main():
  idx=int(state.get("next_reference_index",0))%10
  print("ONE MP3",selected.name,"clip",clip,"reference",refs[idx].name)
  run(["ffmpeg","-y","-i",str(selected),"-t",str(clip),"-vn","-af",f"afade=t=in:st=0:d=0.35,afade=t=out:st={max(0,clip-0.45)}:d=0.45","-c:a","libmp3lame","-b:a","192k",str(AUDIO)])
- env=os.environ.copy();env.update({"VIDEO_TYPE":"short","SHORT_SCENE_COUNT":"1","SHORT_REFERENCE_INDEX":str(idx)})
+ env=os.environ.copy();env.update({"VIDEO_TYPE":"short","SHORT_SCENE_COUNT":"6","SHORT_REFERENCE_INDEX":str(idx)})
  run([sys.executable,"make_images.py"],env=env)
- if not pathlib.Path("shot1.jpg").exists():stop("Single reference image/background was not generated; MP3 retained.")
- dims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0","shot1.jpg"],text=True).strip()
- if dims!="1080x1920":stop("Generated image dimensions wrong: "+dims)
- run(["ffmpeg","-y","-loop","1","-i","shot1.jpg","-i",str(AUDIO),"-t",str(clip),"-vf","scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p","-c:v","libx264","-preset","veryfast","-crf","18","-r","30","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest",str(VIDEO)])
+ scene_count=6
+ for n in range(1,scene_count+1):
+  shot=ROOT/("shot"+str(n)+".jpg")
+  if not shot.exists():stop("Background scene "+str(n)+"/"+str(scene_count)+" missing; MP3 retained.")
+  dims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0",str(shot)],text=True).strip()
+  if dims!="1080x1920":stop("Generated scene "+str(n)+" dimensions wrong: "+dims)
+ # Six distinct landscapes with gentle 0.6s crossfades; the approved Mata Ji
+ # reference remains the same untouched cutout in every generated scene.
+ transition=0.6
+ segment=(clip+(scene_count-1)*transition)/scene_count
+ cmd=["ffmpeg","-y"]
+ for n in range(1,scene_count+1):cmd += ["-loop","1","-t",f"{segment:.4f}","-i","shot"+str(n)+".jpg"]
+ cmd += ["-i",str(AUDIO)]
+ filters=[]
+ for n in range(scene_count):
+  filters.append(f"[{n}:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB[v{n}]")
+ last="v0"
+ for n in range(1,scene_count):
+  out="x"+str(n);offset=n*(segment-transition)
+  filters.append(f"[{last}][v{n}]xfade=transition=fade:duration={transition}:offset={offset:.4f}[{out}]")
+  last=out
+ cmd += ["-filter_complex",";".join(filters),"-map",f"[{last}]","-map",str(scene_count)+":a","-t",str(clip),"-c:v","libx264","-preset","veryfast","-crf","18","-r","30","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest",str(VIDEO)]
+ run(cmd)
  vdims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0",str(VIDEO)],text=True).strip()
  if vdims!="1080x1920" or not 30<=duration(VIDEO)<=45:stop(f"Rendered Short validation failed ({vdims}, {duration(VIDEO):.1f}s); MP3 retained.")
  clue=re.sub(r"[_-]+"," ",selected.stem);clue=re.sub(r"\s+"," ",clue).strip()
