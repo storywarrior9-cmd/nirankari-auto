@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Validate Python automation syntax
+        run: python -m py_compile build_daily_short.py upload.py main.py make_images.py voice.py render_long.py
       - name: Build a 15-second vertical test video from the approved reference
         run: |
           sudo apt-get update -qq
