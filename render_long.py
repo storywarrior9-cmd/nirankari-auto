@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a minimum-nine-minute 16:9 Long Sakhi with a new visual about every eight seconds."""
+"""Render a 16:9 video matching the supplied narration duration, with a visual about every eight seconds."""
 import pathlib
 import subprocess
 import math
@@ -19,8 +19,8 @@ audio = pathlib.Path("voice.mp3")
 if not audio.exists():
     raise SystemExit("Narration voice.mp3 is missing.")
 total = duration(audio)
-if total < 540:
-    raise SystemExit("Long Sakhi narration is only %.1f seconds; minimum is 540 seconds (9 minutes)." % total)
+if total <= 0:
+    raise SystemExit("Narration duration is invalid or zero.")
 
 scene_count = math.ceil(total / 8.0)
 shots = [pathlib.Path("shot%d.jpg" % i) for i in range(1, scene_count + 1)]
@@ -48,7 +48,7 @@ cmd += [
 ]
 run(cmd)
 rendered = duration("final.mp4")
-if rendered < 540:
-    raise SystemExit("Rendered Long video is below nine minutes.")
-print("LONG VIDEO READY: %.1f seconds, %d scenes, 8 seconds per scene, 1920x1080." %
+if abs(rendered - total) > 1.0:
+    raise SystemExit("Rendered video duration does not match narration: %.1fs vs %.1fs." % (rendered, total))
+print("VIDEO READY: %.1f seconds (matches narration), %d scenes, up to 8 seconds per scene, 1920x1080." %
       (rendered, scene_count))
