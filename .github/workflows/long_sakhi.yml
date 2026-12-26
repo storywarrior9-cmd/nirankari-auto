@@ -36,7 +36,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests Pillow faster-whisper
       - name: Validate Python image pipeline syntax
-        run: python -m py_compile horde_images.py make_images.py
+        run: python -m py_compile horde_images.py make_images.py build_daily_short.py process_long_audio.py render_long.py
       - name: Select one queued Long narration MP3
         id: long-audio
         shell: bash
