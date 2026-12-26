@@ -112,7 +112,6 @@ def upload(tok,meta):
  with VIDEO.open("rb") as f:q=requests.put(loc,data=f,headers={"Content-Type":"video/mp4"},timeout=900)
  q.raise_for_status();return q.json()["id"]
 def main():
- if not CF_ACCOUNT or not CF_TOKEN:stop("Cloudflare free AI secrets missing. No paid fallback; MP3 retained.")
  files=sorted([p for p in IN.glob("*.mp3") if p.is_file()])
  state=load_state(); selected=None; fp=None
  for p in files:
