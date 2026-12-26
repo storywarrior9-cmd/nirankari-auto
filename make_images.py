@@ -73,46 +73,93 @@ def cloudflare_background(nature_prompt):
     response.raise_for_status()
     return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
 
-def cloudflare_story_scene(scene_prompt, reference_path=None):
-    """Generate story scenes; use the owner's approved photo when Mata Ji is in the shot."""
+def _reference_image_bytes(path):
+    image = Image.open(path).convert("RGB")
+    image.thumbnail((480, 480), Image.LANCZOS)
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", quality=92)
+    return buffer.getvalue()
+
+
+def create_character_reference_sheet(story_text):
+    """Create one canonical cast sheet per Sakhi; reuse it for every story shot."""
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
+    # Use the actual Sakhi as the source of truth; the image model invents only
+    # visual designs, not new plot events.
+    excerpt = story_text[:12000]
+    prompt = (
+        "Create a photorealistic cinematic CAST IDENTITY CONTACT SHEET for a Hindi Indian "
+        "family/devotional short-film story. Read the story and depict its recurring fictional "
+        "human characters as separate, clearly distinguishable waist-up portrait panels in a "
+        "single clean 16:9 image. Keep each person's face, apparent age, hairstyle, skin tone "
+        "and clothing unmistakably distinct. Use realistic Indian faces, natural skin texture, "
+        "documentary-quality photography, soft neutral studio lighting and a plain muted background. "
+        "No labels, text, borders, collage artifacts, logos or watermark. Do not depict real public "
+        "figures. This sheet is the canonical identity reference; later scenes must preserve these "
+        "same identities and outfits. Story context: " + excerpt
+    )
+    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    response = requests.post(
+        url, headers={"Authorization": "Bearer " + CF_TOKEN},
+        json={"prompt": prompt, "steps": 4}, timeout=180
+    )
+    print("CHARACTER REFERENCE SHEET STATUS:", response.status_code)
+    if response.status_code != 200:
+        body = response.text[:500]
+        if "daily" in body.lower() and "neuron" in body.lower():
+            raise RuntimeError("Cloudflare free daily image quota exhausted; stopping without paid fallback.")
+        response.raise_for_status()
+    image = decode_cloudflare_image(response)
+    # Store a compact reference asset for FLUX.2 Klein's reference-image input.
+    image.thumbnail((480, 480), Image.LANCZOS)
+    image.save("character_reference_sheet.jpg", "JPEG", quality=92)
+    print("CREATED canonical character reference sheet: character_reference_sheet.jpg")
+    return "character_reference_sheet.jpg"
+
+
+def cloudflare_story_scene(scene_prompt, character_sheet_path=None, mata_reference_path=None):
+    """Generate a story shot using the same canonical cast sheet in every scene."""
     if not CF_ACCOUNT or not CF_TOKEN:
         raise RuntimeError("Cloudflare AI secrets are missing.")
     prompt = (
-        "Photorealistic cinematic Indian devotional story scene, widescreen 16:9 composition. "
-        "Create a complete realistic scene with natural human anatomy, believable Indian faces, "
-        "natural gestures, cinematic lighting and detailed real-world surroundings. "
-        "Keep recurring characters visually consistent by following the supplied character descriptions. "
+        "Photorealistic live-action cinematic Indian story frame, widescreen 16:9. "
+        "It must look like a frame from a professionally photographed feature film, not AI art, "
+        "illustration, painting or CGI. Realistic Indian faces, natural skin pores, anatomically "
+        "correct hands, physically plausible gestures, authentic Indian locations, natural light, "
+        "subtle film grain, realistic lens depth and coherent geography. "
+        "IMAGE 0 is the canonical cast identity sheet. Reuse the exact same faces, apparent ages, "
+        "hairstyles, skin tones and outfits for every recurring fictional character shown in this "
+        "shot. Do not merge identities or invent extra foreground people. "
         "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
         "Scene: " + scene_prompt
     )
-    if reference_path:
-        # FLUX.2 Klein accepts reference images smaller than 512x512.
-        reference = Image.open(reference_path).convert("RGB")
-        reference.thumbnail((480, 480), Image.LANCZOS)
-        buffer = BytesIO()
-        reference.save(buffer, format="JPEG", quality=92)
+    files = {
+        "prompt": (None, prompt),
+        "input_image_0": ("character_reference_sheet.jpg", _reference_image_bytes(character_sheet_path), "image/jpeg"),
+        "width": (None, str(W)),
+        "height": (None, str(H)),
+    }
+    if mata_reference_path:
         prompt += (
-            " IMAGE 0 is the approved identity reference for Satguru Mata Ji. "
-            "Depict this same person naturally in the described scene. Preserve her recognizable "
-            "face, facial proportions, age, white clothing and head covering as faithfully as possible. "
-            "She must look physically present with correct perspective and natural scene lighting; "
-            "never use a pasted cutout, sticker, collage or portrait panel."
+            " IMAGE 1 is the approved real identity reference for Satguru Mata Ji. "
+            "If she appears, preserve her recognizable face, age, white clothing and head covering. "
+            "She must be naturally photographed inside the scene, never pasted as a cutout."
         )
-        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
-        response = requests.post(
-            url,
-            headers={"Authorization": "Bearer " + CF_TOKEN},
-            files={
-                "prompt": (None, prompt),
-                "input_image_0": ("mata_reference.jpg", buffer.getvalue(), "image/jpeg"),
-                "width": (None, str(W)),
-                "height": (None, str(H)),
-            },
-            timeout=240,
-        )
-        print("Cloudflare FLUX.2 Mata Ji reference scene status:", response.status_code)
+        files["prompt"] = (None, prompt)
+        files["input_image_1"] = ("mata_reference.jpg", _reference_image_bytes(mata_reference_path), "image/jpeg")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+    response = requests.post(
+        url, headers={"Authorization": "Bearer " + CF_TOKEN},
+        files=files, timeout=240
+    )
+    print("Cloudflare FLUX.2 consistent-character scene status:", response.status_code)
+    if response.status_code != 200:
+        body = response.text[:500]
+        if "daily" in body.lower() and "neuron" in body.lower():
+            raise RuntimeError("Cloudflare free daily image quota exhausted; preserve generated assets and retry after quota reset.")
         response.raise_for_status()
-        return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
+    return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
     # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
     models = (
         "@cf/black-forest-labs/flux-1-schnell",
@@ -357,6 +404,10 @@ if VTYPE == "long":
     prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= scene_count]
     if len(prompts) != scene_count or any(not prompt for prompt in prompts):
         raise SystemExit("AI storyboard did not return exactly " + str(scene_count) + " usable storyboard prompts.")
+    # Generate one canonical AI-designed cast sheet and reuse it for every scene.
+    # This is separate from Shorts and does not alter their reference-photo workflow.
+    character_sheet_path = create_character_reference_sheet(script)
+
     for index, prompt in enumerate(prompts, start=1):
         print("LONG STORY SCENE", index, prompt[:180])
         try:
@@ -365,7 +416,7 @@ if VTYPE == "long":
             approved_reference = random.choice(mata_files) if has_mata_ji else None
             if has_mata_ji:
                 print("MATA JI APPROVED REFERENCE:", approved_reference)
-            image = cloudflare_story_scene(scene_prompt_clean, approved_reference)
+            image = cloudflare_story_scene(scene_prompt_clean, character_sheet_path, approved_reference)
         except Exception as exc:
             raise SystemExit("Cloudflare story image failed for scene " + str(index) + ": " + str(exc))
         output = "shot" + str(index) + ".jpg"
