@@ -15,3 +15,12 @@
 - Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN with Workers AI permissions if not already present.
 - GitHub Actions and Cloudflare have account-specific quotas; zero cost cannot be guaranteed beyond the included free allocations.
 - Daily Short cron: 00:00 UTC / 05:30 IST. Long cron: Mon/Wed/Fri 05:30 UTC / 11:00 IST.
+
+
+## Free AI image generation
+
+Short backgrounds and Long Sakhi story visuals use the community-run AI Horde image API through `horde_images.py`. The workflow uses the anonymous key by default; an optional `AI_HORDE_API_KEY` repository secret can be supplied for a registered free account with better queue priority. No paid image API or paid fallback is configured.
+
+AI Horde relies on volunteer GPU workers. Anonymous jobs have the lowest priority and can wait or expire if compatible workers are unavailable. Image generation is therefore best-effort, not a guaranteed daily service. If generation fails, the source MP3 is retained and is not deleted. AI Horde may process prompts and images on volunteer machines; do not send private material.
+
+Images are generated at a worker-compatible resolution (up to 1024px on the longest side) and resized locally to the required Short (1080x1920) or Long (1920x1080) frame. Upscaling does not add native image detail. AI Horde text-to-image does not guarantee identical character faces across Long scenes.
