@@ -34,13 +34,28 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg fonts-noto-core
           python -m pip install --upgrade pip
-          pip install requests Pillow edge-tts
-      - name: Generate Hindi Sakhi with Gemini API
-        run: python main.py
-      - name: Generate Hindi narration
+          pip install requests Pillow faster-whisper
+      - name: Select one queued Long narration MP3
+        id: long-audio
+        shell: bash
         run: |
-          python voice.py
+          mkdir -p incoming_long
+          mapfile -t FILES < <(find incoming_long -maxdepth 1 -type f -iname '*.mp3' -printf '%f\\n' | sort)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No MP3 found in incoming_long/. Upload one Hindi narration MP3 and retry."
+            exit 1
+          fi
+          SOURCE="incoming_long/${FILES[0]}"
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+          echo "Selected queued audio: $SOURCE"
+      - name: Transcribe supplied narration (free local Whisper)
+        env:
+          LONG_AUDIO_FILE: ${{ steps.long-audio.outputs.source }}
+          WHISPER_MODEL: small
+        run: |
+          python process_long_audio.py
           test -s voice.mp3
+          test -s script.txt
       - name: Generate HD story scenes
         run: |
           test "$(find reference_images -maxdepth 1 -type f -name '*.png' | wc -l)" -ge 10
@@ -56,6 +71,18 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 final.mp4 | grep -qx '1920x1080'
       - name: Upload Long as Unlisted (no publishAt)
         run: python upload.py
+      - name: Remove only the successfully uploaded source MP3
+        env:
+          SOURCE_MP3: ${{ steps.long-audio.outputs.source }}
+        run: |
+          test -s video_id.txt
+          test -n "$SOURCE_MP3"
+          test -f "$SOURCE_MP3"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -- "$SOURCE_MP3"
+          git commit -m "Remove processed Long Sakhi audio after confirmed upload"
+          git push origin main
       - name: Set thumbnail if video ID was saved
         run: |
           if [ -s video_id.txt ]; then VIDEO_ID="$(cat video_id.txt)" python set_thumbnail.py; fi
