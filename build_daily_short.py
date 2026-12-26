@@ -116,7 +116,7 @@ def main():
  for p in files:
   digest=hashlib.sha256(p.read_bytes()).hexdigest()
   if digest not in state.get("processed",{}):selected=p;fp=digest;break
- if selected is None:print("No pending MP3. Nothing to upload.");return
+ if selected is None:stop("NO_PENDING_MP3: incoming/ contains no unprocessed .mp3 file. Add one MP3 to incoming/ and rerun this workflow. Nothing was uploaded; no files were deleted.")
  total=duration(selected)
  if total<30:stop(f"{selected.name} is {total:.1f}s (<30s); retained. Need 30-45 seconds.")
  clip=min(total,45.0); refs=sorted((ROOT/"reference_images").glob("*.png"),key=lambda p:int(p.stem) if p.stem.isdigit() else 9999)
