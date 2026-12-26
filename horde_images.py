@@ -149,7 +149,7 @@ def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
         "WORKER:",
         generation.get("worker_name"),
     )
-    return image.convert("RGB)
+    return image.convert("RGB")
 
 def generate_fitted_background(prompt, width, height):
     image = generate_horde_image(prompt, width, height)
