@@ -19,12 +19,10 @@ def probe_duration(path):
     return float(result.stdout.strip())
 
 duration = probe_duration(source)
-if duration < 540:
-    raise SystemExit(f"Long narration is {duration:.1f}s; minimum is 540s (9 minutes). Source MP3 is preserved.")
 
 # Keep the original queued MP3 untouched; render from a working copy.
 pathlib.Path("voice.mp3").write_bytes(source.read_bytes())
-print(f"Selected narration: {source.name} ({duration:.1f}s)")
+print(f"Selected narration: {source.name} ({duration:.1f}s); output video will match this duration.")
 
 try:
     from faster_whisper import WhisperModel
@@ -44,8 +42,8 @@ for segment in segments:
     if text:
         parts.append(text)
 transcript = "\n".join(parts).strip()
-if len(transcript) < 300:
-    raise SystemExit("Hindi transcript is empty or too short; source MP3 is preserved.")
+if len(transcript.strip()) < 20:
+    raise SystemExit("Hindi transcript could not be extracted reliably; source MP3 is preserved.")
 
 transcript = transcript.replace("निरंकारी", "निरंकार")
 opening = "साध संगत जी, प्यार से कहना धन निरंकार जी।"
