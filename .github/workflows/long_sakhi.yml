@@ -35,6 +35,8 @@ jobs:
           sudo apt-get install -y ffmpeg fonts-noto-core
           python -m pip install --upgrade pip
           pip install requests Pillow faster-whisper
+      - name: Validate Python image pipeline syntax
+        run: python -m py_compile horde_images.py make_images.py
       - name: Select one queued Long narration MP3
         id: long-audio
         shell: bash
