@@ -115,9 +115,7 @@ def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
         if status.get("done"):
             break
         if status.get("is_possible") is False and not status.get("processing"):
-            raise RuntimeError(
-                "AI Horde has no compatible online worker for the selected image request."
-            )
+            print("AI Horde has no compatible worker at this instant; continuing to wait within request lifetime.")
     else:
         raise TimeoutError(
             "AI Horde did not finish within "
@@ -137,12 +135,20 @@ def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
     generation = generations[0]
     if generation.get("censored"):
         raise RuntimeError("AI Horde censored the generated image; refusing placeholder output.")
-    image_url = generation.get("img")
-    if not image_url:
-        raise RuntimeError("AI Horde result did not include an image URL.")
-    image_response = requests.get(image_url, timeout=90)
-    image_response.raise_for_status()
-    image = Image.open(io.BytesIO(image_response.content))
+    image_value = generation.get("img")
+    if not image_value:
+        raise RuntimeError("AI Horde result did not include image data.")
+    if str(image_value).startswith(("https://", "http://")):
+        image_response = requests.get(image_value, timeout=90)
+        image_response.raise_for_status()
+        image_bytes = image_response.content
+    else:
+        import base64
+        encoded = str(image_value)
+        if encoded.startswith("data:") and "," in encoded:
+            encoded = encoded.split(",", 1)[1]
+        image_bytes = base64.b64decode(encoded)
+    image = Image.open(io.BytesIO(image_bytes))
     image.load()
     if image.width < 256 or image.height < 256:
         raise RuntimeError("AI Horde returned an unexpectedly small image.")
