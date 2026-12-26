@@ -52,6 +52,61 @@ def decode_cloudflare_image(response):
         return Image.open(BytesIO(base64.b64decode(encoded))).convert("RGB")
     return Image.open(BytesIO(response.content)).convert("RGB")
 
+def cloudflare_post_with_retry(url, *, headers, attempts=4, timeout=180, **kwargs):
+    """Retry temporary Cloudflare throttling/transient failures; never bypass free quotas."""
+    import time
+
+    for attempt in range(attempts):
+        try:
+            response = requests.post(url, headers=headers, timeout=timeout, **kwargs)
+            if response.status_code == 200:
+                return response
+
+            body = response.text[:1000]
+            lowered = body.lower()
+            quota_exhausted = (
+                ("daily" in lowered and ("neuron" in lowered or "allocation" in lowered))
+                or "used up your daily free allocation" in lowered
+                or "free allocation has been exhausted" in lowered
+            )
+            if quota_exhausted:
+                raise RuntimeError(
+                    "Cloudflare free daily AI quota is exhausted. No paid fallback was used; "
+                    "keep the MP3 and retry after the free quota resets."
+                )
+
+            if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
+                response.raise_for_status()
+
+            if attempt == attempts - 1:
+                response.raise_for_status()
+
+            retry_after = response.headers.get("Retry-After", "")
+            try:
+                wait_seconds = min(180, max(1, int(float(retry_after))))
+            except (TypeError, ValueError):
+                wait_seconds = min(120, 20 * (2 ** attempt))
+            print(
+                "Cloudflare temporary HTTP", response.status_code,
+                "- retry", attempt + 2, "of", attempts,
+                "after", wait_seconds, "seconds"
+            )
+            time.sleep(wait_seconds)
+
+        except requests.RequestException as exc:
+            if attempt == attempts - 1:
+                raise
+            wait_seconds = min(120, 20 * (2 ** attempt))
+            print(
+                "Cloudflare network error:", str(exc)[:250],
+                "- retry", attempt + 2, "of", attempts,
+                "after", wait_seconds, "seconds"
+            )
+            time.sleep(wait_seconds)
+
+    raise RuntimeError("Cloudflare request failed after retry attempts.")
+
+
 def cloudflare_background(nature_prompt):
     if not CF_ACCOUNT or not CF_TOKEN:
         raise RuntimeError("Cloudflare AI secrets are missing.")
@@ -64,13 +119,12 @@ def cloudflare_background(nature_prompt):
         f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
         "/ai/run/@cf/black-forest-labs/flux-1-schnell"
     )
-    response = requests.post(
+    response = cloudflare_post_with_retry(
         url,
         headers={"Authorization": "Bearer " + CF_TOKEN},
         json={"prompt": prompt},
         timeout=90,
     )
-    response.raise_for_status()
     return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
 
 def _reference_image_bytes(path):
@@ -100,7 +154,7 @@ def create_character_reference_sheet(story_text):
         "same identities and outfits. Story context: " + excerpt
     )
     url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    response = requests.post(
+    response = cloudflare_post_with_retry(
         url, headers={"Authorization": "Bearer " + CF_TOKEN},
         json={"prompt": prompt, "steps": 4}, timeout=180
     )
@@ -299,7 +353,7 @@ def cloudflare_natural_reference_scene(reference_path, nature_prompt):
         f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
         "/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
     )
-    response = requests.post(
+    response = cloudflare_post_with_retry(
         url,
         headers={"Authorization": "Bearer " + CF_TOKEN},
         files={
