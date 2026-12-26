@@ -276,11 +276,11 @@ if VTYPE == "long":
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"
     ], text=True).strip())
-    scene_count = math.ceil(audio_duration / 8.0)
+    scene_count = math.ceil(audio_duration / 30.0)
     scene_prompt = (
         "You are a cinematic storyboard writer. Create a sequence of numbered visual prompts "
         "for a devotional Hindi Sakhi video. Return EXACTLY " + str(scene_count) + " prompts, numbered 1 through " + str(scene_count) + ", "
-        "one prompt per line. Each prompt describes one distinct 8-second shot. The shots must "
+        "one prompt per line. Each prompt describes one distinct 30-second shot. The shots must "
         "follow the story chronologically, matching its events, locations, emotions and characters. "
         "Avoid repeating the same composition. Use varied cinematic shot types: wide, medium, close-up, "
         "over-the-shoulder, environment details and meaningful actions. Keep all recurring characters "
