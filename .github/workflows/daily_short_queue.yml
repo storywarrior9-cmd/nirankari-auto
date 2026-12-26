@@ -35,7 +35,8 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID || vars.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          VIDEO_TYPE: short\n          AI_HORDE_API_KEY: ${{ secrets.AI_HORDE_API_KEY }}
+          VIDEO_TYPE: short
+          AI_HORDE_API_KEY: ${{ secrets.AI_HORDE_API_KEY }}
         run: python build_daily_short.py
       - name: Commit rotation state and remove only confirmed MP3
         if: success()
