@@ -49,11 +49,16 @@ def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
     print("AI HORDE AVAILABLE MODELS:", models[:8])
     print("AI HORDE SELECTED MODELS:", selected)
 
+    # Horde dimensions must be multiples of 64. Keep the generated side at
+    # 1024px or below for broad SDXL worker compatibility, then upscale locally.
+    scale = min(1.0, 1024.0 / max(int(width), int(height)))
+    request_width = max(64, int(round((int(width) * scale) / 64.0)) * 64)
+    request_height = max(64, int(round((int(height) * scale) / 64.0)) * 64)
     payload = {
         "prompt": prompt[:7000],
         "params": {
-            "width": int(width),
-            "height": int(height),
+            "width": request_width,
+            "height": request_height,
             "steps": 24,
             "n": 1,
             "sampler_name": "k_euler_a",
