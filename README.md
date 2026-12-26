@@ -1,6 +1,6 @@
 # Nirankari Auto
 
-- One incoming MP3 produces exactly one 30-45 second Short.
+- One incoming MP3 produces exactly one Short using its full audio duration (minimum 30 seconds, maximum 3 minutes). Audio longer than 3 minutes is retained and the workflow stops without trimming; split it into parts or use the Long Sakhi workflow.
 - Each Short uses one approved reference image for its entire duration; reference images 1-10 rotate in order.
 - Shorts render 1080x1920 (9:16); Long videos render 1920x1080 (16:9).
 - Long videos run Monday, Wednesday and Friday at 11:00 IST.
