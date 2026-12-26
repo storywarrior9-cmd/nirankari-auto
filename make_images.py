@@ -107,26 +107,16 @@ def cloudflare_post_with_retry(url, *, headers, attempts=4, timeout=180, **kwarg
     raise RuntimeError("Cloudflare request failed after retry attempts.")
 
 
+
 def cloudflare_background(nature_prompt):
-    if not CF_ACCOUNT or not CF_TOKEN:
-        raise RuntimeError("Cloudflare AI secrets are missing.")
+    """Compatibility wrapper: all nature backgrounds now use free AI Horde workers."""
+    from horde_images import generate_fitted_background
     prompt = (
         "Photorealistic cinematic nature landscape background only, no people, no human, "
         "no statues, no buildings, no religious structures, no text, no watermark. "
         + nature_prompt
     )
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
-        "/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    )
-    response = cloudflare_post_with_retry(
-        url,
-        headers={"Authorization": "Bearer " + CF_TOKEN},
-        json={"prompt": prompt},
-        timeout=90,
-    )
-    return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
-
+    return generate_fitted_background(prompt, W, H)
 def _reference_image_bytes(path):
     image = Image.open(path).convert("RGB")
     image.thumbnail((480, 480), Image.LANCZOS)
@@ -135,139 +125,46 @@ def _reference_image_bytes(path):
     return buffer.getvalue()
 
 
+
 def create_character_reference_sheet(story_text):
-    """Create one canonical cast sheet per Sakhi; reuse it for every story shot."""
-    if not CF_ACCOUNT or not CF_TOKEN:
-        raise RuntimeError("Cloudflare AI secrets are missing.")
-    # Use the actual Sakhi as the source of truth; the image model invents only
-    # visual designs, not new plot events.
-    excerpt = story_text[:12000]
+    """Create a visual cast sheet with AI Horde; no Cloudflare image quota required."""
+    from horde_images import generate_fitted_background
+    excerpt = story_text[:7000]
     prompt = (
-        "Create a photorealistic cinematic CAST IDENTITY CONTACT SHEET for a Hindi Indian "
-        "family/devotional short-film story. Read the story and depict its recurring fictional "
-        "human characters as separate, clearly distinguishable waist-up portrait panels in a "
-        "single clean 16:9 image. Keep each person's face, apparent age, hairstyle, skin tone "
-        "and clothing unmistakably distinct. Use realistic Indian faces, natural skin texture, "
-        "documentary-quality photography, soft neutral studio lighting and a plain muted background. "
-        "No labels, text, borders, collage artifacts, logos or watermark. Do not depict real public "
-        "figures. This sheet is the canonical identity reference; later scenes must preserve these "
-        "same identities and outfits. Story context: " + excerpt
+        "Photorealistic cinematic CAST IDENTITY CONTACT SHEET for a Hindi Indian family story. "
+        "Depict recurring fictional characters as separate clear waist-up portrait panels in one "
+        "wide 16:9 image. Keep every person's face, age, hairstyle, skin tone and clothing distinct. "
+        "Realistic Indian faces, natural skin texture, neutral soft studio lighting, muted background. "
+        "No labels, text, borders, logos or watermark. Do not depict real public figures. Story context: "
+        + excerpt
     )
-    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    response = cloudflare_post_with_retry(
-        url, headers={"Authorization": "Bearer " + CF_TOKEN},
-        json={"prompt": prompt, "steps": 4}, timeout=180
-    )
-    print("CHARACTER REFERENCE SHEET STATUS:", response.status_code)
-    if response.status_code != 200:
-        body = response.text[:500]
-        if "daily" in body.lower() and "neuron" in body.lower():
-            raise RuntimeError("Cloudflare free daily image quota exhausted; stopping without paid fallback.")
-        response.raise_for_status()
-    image = decode_cloudflare_image(response)
-    # Store a compact reference asset for FLUX.2 Klein's reference-image input.
-    image.thumbnail((480, 480), Image.LANCZOS)
+    image = generate_fitted_background(prompt, W, H)
+    image.thumbnail((480, 480), Image.Resampling.LANCZOS)
     image.save("character_reference_sheet.jpg", "JPEG", quality=92)
-    print("CREATED canonical character reference sheet: character_reference_sheet.jpg")
+    print("CREATED AI HORDE cast reference sheet: character_reference_sheet.jpg")
     return "character_reference_sheet.jpg"
 
-
 def cloudflare_story_scene(scene_prompt, character_sheet_path=None, mata_reference_path=None):
-    """Generate a story shot using the same canonical cast sheet in every scene."""
-    if not CF_ACCOUNT or not CF_TOKEN:
-        raise RuntimeError("Cloudflare AI secrets are missing.")
+    """Generate a photorealistic story frame using free AI Horde workers.
+
+    AI Horde text-to-image does not guarantee identity-locking from the cast sheet;
+    character descriptions are repeated in the prompt to improve, not guarantee, continuity.
+    """
+    from horde_images import generate_fitted_background
+    continuity = (
+        "Maintain consistent recurring character appearance across the story: same face, "
+        "apparent age, hairstyle, skin tone and clothing as described in the scene. "
+    )
     prompt = (
         "Photorealistic live-action cinematic Indian story frame, widescreen 16:9. "
-        "It must look like a frame from a professionally photographed feature film, not AI art, "
-        "illustration, painting or CGI. Realistic Indian faces, natural skin pores, anatomically "
-        "correct hands, physically plausible gestures, authentic Indian locations, natural light, "
-        "subtle film grain, realistic lens depth and coherent geography. "
-        "IMAGE 0 is the canonical cast identity sheet. Reuse the exact same faces, apparent ages, "
-        "hairstyles, skin tones and outfits for every recurring fictional character shown in this "
-        "shot. Do not merge identities or invent extra foreground people. "
-        "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
+        "Professional feature-film photography, realistic Indian faces, natural skin texture, "
+        "anatomically correct hands, plausible gestures, authentic Indian locations, natural light, "
+        "subtle film grain and realistic lens depth. "
+        + continuity
+        + "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
         "Scene: " + scene_prompt
     )
-    files = {
-        "prompt": (None, prompt),
-        "input_image_0": ("character_reference_sheet.jpg", _reference_image_bytes(character_sheet_path), "image/jpeg"),
-        "width": (None, str(W)),
-        "height": (None, str(H)),
-    }
-    if mata_reference_path:
-        prompt += (
-            " IMAGE 1 is the approved real identity reference for Satguru Mata Ji. "
-            "If she appears, preserve her recognizable face, age, white clothing and head covering. "
-            "She must be naturally photographed inside the scene, never pasted as a cutout."
-        )
-        files["prompt"] = (None, prompt)
-        files["input_image_1"] = ("mata_reference.jpg", _reference_image_bytes(mata_reference_path), "image/jpeg")
-    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
-    response = requests.post(
-        url, headers={"Authorization": "Bearer " + CF_TOKEN},
-        files=files, timeout=240
-    )
-    print("Cloudflare FLUX.2 consistent-character scene status:", response.status_code)
-    if response.status_code != 200:
-        body = response.text[:500]
-        if "daily" in body.lower() and "neuron" in body.lower():
-            raise RuntimeError("Cloudflare free daily image quota exhausted; preserve generated assets and retry after quota reset.")
-        response.raise_for_status()
-    return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
-    # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
-    models = (
-        "@cf/black-forest-labs/flux-1-schnell",
-        "@cf/black-forest-labs/flux-2-klein-4b",
-    )
-    errors = []
-    for model in models:
-        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
-        print("Cloudflare image model:", model)
-        for attempt in range(4):
-            try:
-                if model.endswith("flux-2-klein-4b"):
-                    # FLUX.2 Klein REST API strictly requires multipart/form-data.
-                    response = requests.post(
-                        url,
-                        headers={"Authorization": "Bearer " + CF_TOKEN},
-                        files={
-                            "prompt": (None, prompt),
-                            "width": (None, str(W)),
-                            "height": (None, str(H)),
-                        },
-                        timeout=180,
-                    )
-                else:
-                    # FLUX.1 Schnell is the budget-first default; resize locally.
-                    response = requests.post(
-                        url,
-                        headers={"Authorization": "Bearer " + CF_TOKEN},
-                        json={"prompt": prompt, "steps": 4},
-                        timeout=180,
-                    )
-                print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
-                if response.status_code == 200:
-                    try:
-                        return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
-                    except Exception as decode_error:
-                        errors.append(f"{model} returned an unreadable image: {decode_error}")
-                else:
-                    error_body = response.text[:500]
-                    errors.append(f"{model} HTTP {response.status_code}: {error_body}")
-                    # Quota exhaustion is account-wide; retries and other models
-                    # cannot restore the daily allocation. Stop immediately.
-                    if "used up your daily free allocation" in error_body.lower() or "neurons" in error_body.lower() and "daily" in error_body.lower():
-                        raise RuntimeError("Cloudflare daily 10,000-Neuron allocation is exhausted. Preserve the work and retry after 00:00 UTC (05:30 IST).")
-                    # A schema/permission/invalid-model error will not heal by retrying.
-                    if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
-                        break
-            except Exception as exc:
-                errors.append(f"{model}: {exc}")
-            if attempt < 3:
-                import time
-                time.sleep(min(20 * (attempt + 1), 60))
-    raise RuntimeError("All Cloudflare image models failed: " + " | ".join(errors[-4:]))
-
+    return generate_fitted_background(prompt, W, H)
 def cloudflare_reference_scene(reference_path, nature_prompt):
     """Create a cinematic portrait composite while preserving the supplied face."""
     try:
