@@ -38,7 +38,8 @@ def ai(prompt):
     else:
      errors.append(f"{model} HTTP {r.status_code}: {r.text[:250]}")
      if r.status_code in (402,429) or ("daily" in r.text.lower() and "neuron" in r.text.lower()):
-      stop("Cloudflare free daily quota exhausted. MP3 retained; retry next day. No paid fallback.")
+      print("Cloudflare text quota unavailable; falling back to filename-based metadata. AI Horde images remain independent.")
+      return ""
      if r.status_code not in (408,425,500,502,503,504):break
    except SystemExit: raise
    except Exception as e: errors.append(f"{model}: {e}")
