@@ -4,7 +4,7 @@ from datetime import date,timedelta
 from PIL import Image, ImageOps, UnidentifiedImageError
 import requests
 ROOT=pathlib.Path("."); IN=ROOT/"incoming"; STATE=ROOT/"shorts_state.json"; VIDEO=ROOT/"daily_short.mp4"; AUDIO=ROOT/"daily_short_audio.mp3"
-CF_ACCOUNT=os.getenv("CLOUDFLARE_ACCOUNT_ID","").strip(); CF_TOKEN=os.getenv("CLOUDFLARE_API_TOKEN","").strip()
+GEMINI_API_KEY=os.getenv("GEMINI_API_KEY","").strip(); GEMINI_TEXT_MODEL=os.getenv("GEMINI_TEXT_MODEL","gemini-3.5-flash-lite").strip()
 CID=os.getenv("YOUTUBE_CLIENT_ID","").strip(); CSEC=os.getenv("YOUTUBE_CLIENT_SECRET","").strip(); REFRESH=os.getenv("YOUTUBE_REFRESH_TOKEN","").strip()
 def run(args,env=None): subprocess.run(args,check=True,env=env)
 def duration(p):
@@ -59,39 +59,22 @@ def load_state():
  try: return json.loads(STATE.read_text(encoding="utf-8"))
  except Exception: stop("shorts_state.json is invalid; refusing to reset reference rotation.")
 def ai(prompt):
- if not CF_ACCOUNT or not CF_TOKEN:
-  print("Cloudflare text metadata unavailable; using truthful filename-based metadata.")
-  return ""
- errors=[]
- for model in ["@cf/google/gemma-4-26b-a4b-it","@cf/qwen/qwen3.8-27b"]:
-  url=f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
-  for attempt in range(2):
-   try:
-    r=requests.post(url,headers={"Authorization":"Bearer "+CF_TOKEN},json={"messages":[{"role":"system","content":"Return accurate Hindi devotional YouTube metadata as valid JSON. Do not invent song contents or use unrelated trends."},{"role":"user","content":prompt}],"max_tokens":1200,"temperature":0.3},timeout=120)
-    print("FREE AI",model,"HTTP",r.status_code)
-    if r.status_code==200:
-     payload=r.json()
-     result=payload.get("result") or {}
-     out=result.get("response") or result.get("output") or result.get("text") or ""
-     if isinstance(out,list):
-      out=" ".join(str(x.get("text","") if isinstance(x,dict) else x) for x in out)
-     if not out and isinstance(result.get("choices"),list) and result["choices"]:
-      out=result["choices"][0].get("message",{}).get("content","")
-     if str(out).strip():
-      print("FREE AI METADATA TEXT RECEIVED:",len(str(out)))
-      return str(out).strip()
-     errors.append(f"{model}: HTTP 200 but response text was empty (result keys: {','.join(result.keys())})")
-    else:
-     errors.append(f"{model} HTTP {r.status_code}: {r.text[:250]}")
-     if r.status_code in (402,429) or ("daily" in r.text.lower() and "neuron" in r.text.lower()):
-      print("Cloudflare text quota unavailable; falling back to filename-based metadata. AI Horde images remain independent.")
-      return ""
-     if r.status_code not in (408,425,500,502,503,504):break
-   except SystemExit: raise
-   except Exception as e: errors.append(f"{model}: {e}")
-   if attempt<1:time.sleep(8)
- print("AI METADATA UNAVAILABLE; using truthful filename-based metadata. "+" | ".join(errors[-4:]))
- return ""
+ if not GEMINI_API_KEY: stop("GEMINI_API_KEY missing; refusing to upload without Gemini-generated Short SEO. MP3 retained.")
+ model=re.sub(r"[^A-Za-z0-9._-]","",GEMINI_TEXT_MODEL) or "gemini-3.5-flash-lite"
+ url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+ try:
+  r=requests.post(url,params={"key":GEMINI_API_KEY},json={"systemInstruction":{"parts":[{"text":"Create accurate Hindi-first YouTube metadata. Return valid JSON only. Never invent lyrics, artist identity, claims, or song themes. Use only the filename clue and research; keep wording broad if exact audio content is unknown."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.25,"maxOutputTokens":1200,"responseMimeType":"application/json"}},timeout=90)
+  print("GEMINI SHORT SEO HTTP:",r.status_code,"MODEL:",model)
+  if not r.ok: stop(f"Gemini Short SEO failed HTTP {r.status_code}; MP3 retained.")
+  data=r.json(); candidates=data.get("candidates") or []
+  parts=candidates[0].get("content",{}).get("parts",[]) if candidates else []
+  out="".join(str(x.get("text","")) for x in parts if isinstance(x,dict)).strip()
+  if not out: stop("Gemini returned empty Short SEO; MP3 retained.")
+  print("GEMINI SHORT SEO RECEIVED:",len(out),"characters")
+  return out
+ except SystemExit: raise
+ except Exception as exc: stop("Gemini Short SEO request failed: "+str(exc)[:250]+"; MP3 retained.")
+
 def token():
  if not all([CID,CSEC,REFRESH]):stop("YouTube OAuth secrets missing; MP3 retained.")
  r=requests.post("https://oauth2.googleapis.com/token",data={"client_id":CID,"client_secret":CSEC,"refresh_token":REFRESH,"grant_type":"refresh_token"},timeout=30)
@@ -284,7 +267,7 @@ Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi 
    try:meta=json.loads(match.group(0))
    except Exception as exc:print("AI metadata JSON parse warning:",str(exc)[:160])
  if not isinstance(meta,dict):
-  print("Using deterministic filename-based SEO metadata; no song details invented.")
+  stop("Gemini did not return valid JSON Short SEO; MP3 retained.")
   title="धन निरंकार जी 🙏 | निरंकारी भक्ति गीत"
   desc=("धन निरंकार जी 🙏\n\nनिरंकारी भक्ति और आध्यात्मिक भाव से जुड़ा यह Short संगत के लिए प्रस्तुत है।\n"
         "सुनें, मनन करें और अपने प्रियजनों के साथ साझा करें।\n\n"
@@ -296,7 +279,7 @@ Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi 
   raw_tags=meta.get("tags",[])
   tags=[re.sub(r"(?i)\b(gemini|chatgpt|suno|udio|openai|mp3|audio|final|track)\b"," ",str(x)).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags,list) else []
   if not title or not desc:
-   print("AI metadata fields incomplete; using filename-based metadata.")
+   stop("Gemini Short SEO fields incomplete; MP3 retained.")
    title="धन निरंकार जी 🙏 | निरंकारी भक्ति गीत"
    desc="धन निरंकार जी 🙏\n\nनिरंकारी भक्ति और आध्यात्मिक भाव से जुड़ा यह Short संगत के लिए प्रस्तुत है।\n\n#धननिरंकारजी #निरंकारी #भक्ति #सत्संग"
    tags=["धन निरंकार जी","निरंकारी भजन","भक्ति गीत","सत्संग"]
