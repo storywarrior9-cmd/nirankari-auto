@@ -69,132 +69,82 @@ try:
 except Exception as exc:
     print("YouTube Analytics unavailable:", str(exc)[:500])
 
-# Search autocomplete for the exact Sakhi title and its real story topic.
+# Collect YouTube autocomplete suggestions as supporting keyword research.
 autocomplete_terms = []
 for seed in (title, clean_text(script[:220]), "निरंकारी साखी", "धन निरंकार जी"):
     try:
-        response = requests.get(
-            "https://suggestqueries.google.com/complete/search",
-            params={"client": "firefox", "ds": "yt", "q": seed},
-            timeout=20,
-        )
+        response = requests.get("https://suggestqueries.google.com/complete/search",
+            params={"client": "firefox", "ds": "yt", "q": seed}, timeout=20)
         response.raise_for_status()
         autocomplete_terms.extend(clean_text(x) for x in response.json()[1] if clean_text(x))
     except Exception as exc:
         print("YouTube autocomplete failed for", seed, str(exc)[:250])
-
-# Deduplicate search phrases, then rank them against this exact Sakhi title/script.
-ordered_terms = []
-seen_terms = set()
-for item in sorted(seo_terms, key=lambda x: x["views"], reverse=True):
-    phrase = item["phrase"]
-    if phrase.casefold() not in seen_terms:
-        ordered_terms.append(item)
-        seen_terms.add(phrase.casefold())
-for phrase in autocomplete_terms:
-    if phrase and len(phrase) <= 80 and phrase.casefold() not in seen_terms:
-        ordered_terms.append({"phrase": phrase, "views": None, "source": "youtube_autocomplete"})
-        seen_terms.add(phrase.casefold())
-
-# Keep only devotional-channel terms and prioritize phrases matching this video's topic.
 relevant_markers = ("निरंकारी", "निरंकार", "धन निरंकार", "साखी", "सत्संग", "भजन", "भक्ति",
                     "nirankari", "dhan nirankar", "sakhi", "satsang", "bhajan", "devotional")
-relevant_terms = [x for x in ordered_terms if any(m.casefold() in x["phrase"].casefold() for m in relevant_markers)]
-topic_words = set(re.findall(r"[\w]+", (title + " " + story_summary).casefold(), flags=re.UNICODE))
+ordered_terms=[]; seen_terms=set()
+for item in sorted(seo_terms,key=lambda x:x["views"],reverse=True):
+    phrase=item["phrase"]
+    if phrase.casefold() not in seen_terms:
+        ordered_terms.append(item); seen_terms.add(phrase.casefold())
+for phrase in autocomplete_terms:
+    if phrase and len(phrase)<=80 and phrase.casefold() not in seen_terms:
+        ordered_terms.append({"phrase":phrase,"views":None,"source":"youtube_autocomplete"}); seen_terms.add(phrase.casefold())
+relevant_terms=[x for x in ordered_terms if any(m.casefold() in x["phrase"].casefold() for m in relevant_markers)]
+topic_words=set(re.findall(r"[\\w]+",(title+" "+story_summary).casefold(),flags=re.UNICODE))
 def topic_score(item):
-    phrase_words = set(re.findall(r"[\w]+", item["phrase"].casefold(), flags=re.UNICODE))
-    return (len(topic_words & phrase_words), item.get("views") or 0)
-relevant_terms.sort(key=topic_score, reverse=True)
-
-# Build a readable title from the actual Sakhi title plus a relevant search phrase.
-best_phrase = relevant_terms[0]["phrase"] if relevant_terms and topic_score(relevant_terms[0])[0] > 0 else "निरंकारी साखी"
-if best_phrase.casefold() in title.casefold():
-    seo_title = title
-else:
-    seo_title = f"{title} | {best_phrase}"
-if "धन निरंकार जी" not in seo_title:
-    seo_title += " | धन निरंकार जी"
-seo_title = seo_title[:70].rstrip(" |")
-
-# Curated, correctly spelled Hindi + English channel keywords first.
-base_tags = [
-    "धन निरंकार जी", "निरंकारी मिशन", "निरंकारी साखी", "निरंकारी भजन",
-    "निरंकारी", "सत्संग", "सद्गुरु माता जी", "आध्यात्मिक विचार",
-    "भक्ति गीत", "जीवन की सीख", "Nirankari Mission", "Dhan Nirankar Ji",
-    "Nirankari Sakhi", "Nirankari Bhajan"
-]
-candidate_tags = base_tags + [x["phrase"] for x in relevant_terms]
-
-def sanitize_tag(value):
-    # Preserve the complete Devanagari block, including vowel signs and marks.
-    value = clean_text(value)
-    value = re.sub(r"[^\u0900-\u097F\w\s\-']", " ", value, flags=re.UNICODE)
-    return clean_text(value)
-
-def is_readable_tag(tag):
-    words = tag.split()
-    if not words or len(tag) > 80:
-        return False
-    # Reject broken autocomplete/analytics phrases made of scattered single letters.
-    if len(words) >= 3 and sum(len(w) == 1 for w in words) / len(words) > 0.45:
-        return False
-    if re.search(r"(.)\1{4,}", tag):
-        return False
-    return True
-
-tags = []
-seen_tags = set()
-# YouTube's combined tag limit is 500 characters. Use a conservative 450
-# UTF-16-unit budget (including separators) to avoid API-side invalidTags.
-used_units = 0
-for raw_tag in candidate_tags:
-    tag = sanitize_tag(raw_tag)
-    key = tag.casefold()
-    if not is_readable_tag(tag) or key in seen_tags:
-        continue
-    units = len(tag.encode("utf-16-le")) // 2
-    extra = units + (1 if tags else 0)  # comma separator between tags
-    if used_units + extra > 450:
-        continue
-    tags.append(tag)
-    seen_tags.add(key)
-    used_units += extra
-
-print("SEO TAG COUNT:", len(tags), "TAG UTF16 UNITS:", used_units, "/ 450")
-print("SEO TAGS:", tags)
-
-# Story-specific description: context, summary, takeaway, search phrases and hashtags.
-keyword_line = " • ".join(x["phrase"] for x in relevant_terms[:8])
-desc_parts = [
-    seo_title,
-    "",
-    "धन निरंकार जी 🙏",
-    "",
-    "इस निरंकारी साखी में एक जीवन-प्रसंग के माध्यम से मन की शांति, प्रेम, सेवा और निरंकार की याद का संदेश प्रस्तुत किया गया है।",
-    "",
-    "इस कहानी की झलक:",
-    story_summary if story_summary else "एक प्रेरक साखी, जो जीवन में प्रेम, विनम्रता और आध्यात्मिक समझ का महत्व याद दिलाती है।",
-    "",
-    "मुख्य सीख: जीवन की परिस्थितियों में धैर्य, सच्चाई, सेवा और निरंकार पर भरोसा बनाए रखना।",
-    "",
-    "यदि यह साखी आपको अच्छी लगे तो इसे परिवार और संगत के साथ साझा करें।",
-    "चैनल पर ऐसी ही निरंकारी साखियाँ और आध्यात्मिक विचार सुनने के लिए जुड़े रहें।",
-    "",
-    "धन निरंकार जी।",
-    "",
-    "#धननिरंकारजी #निरंकारीसाखी #निरंकारी #सत्संग #आध्यात्मिकविचार"
-]
-if keyword_line:
-    desc_parts.extend(["", "संबंधित खोज शब्द: " + keyword_line])
-desc = "\n".join(desc_parts)[:4900]
-
-print("SEO ANALYTICS AVAILABLE:", analytics_ok)
-print("SEO ANALYTICS TERMS:", [(x["phrase"], x["views"]) for x in relevant_terms[:15]])
-print("SEO AUTOCOMPLETE COUNT:", len(autocomplete_terms))
-print("SEO TITLE:", seo_title)
-print("SEO TAG COUNT:", len(tags), "TAG UTF16 UNITS:", used_units, "/ 450")
-print("SEO TAGS:", tags)
-print("SEO DESCRIPTION CHARACTERS:", len(desc))
+    phrase_words=set(re.findall(r"[\\w]+",item["phrase"].casefold(),flags=re.UNICODE))
+    return (len(topic_words & phrase_words),item.get("views") or 0)
+relevant_terms.sort(key=topic_score,reverse=True)
+GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY","").strip()
+GEMINI_TEXT_MODEL=os.environ.get("GEMINI_TEXT_MODEL","gemini-3.5-flash-lite").strip()
+if not GEMINI_API_KEY: raise SystemExit("GEMINI_API_KEY missing; refusing Long Sakhi upload without Gemini SEO.")
+model=re.sub(r"[^A-Za-z0-9._-]","",GEMINI_TEXT_MODEL) or "gemini-3.5-flash-lite"
+seo_prompt={"video_title_input":title,"actual_story_script":script[:30000],"story_excerpt":story_summary,
+ "channel_analytics_search_phrases_last_28_days":[{"phrase":x["phrase"],"views":x["views"]} for x in relevant_terms[:25]],
+ "youtube_autocomplete_suggestions":autocomplete_terms[:35],
+ "requirements":["Write accurate Hindi-first title (max 100 characters) and useful Hindi description.",
+ "Use actual script as primary source; never invent plot, quotes, names, teachings, or claims.",
+ "This is spoken Sakhi storytelling, not a sung bhajan.","Use search phrases only when genuinely relevant; no keyword stuffing.",
+ "Return JSON only: title (string), description (string), tags (array of strings)."]}
+gemini_response=requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+ params={"key":GEMINI_API_KEY},
+ json={"systemInstruction":{"parts":[{"text":"You are an expert Hindi YouTube SEO editor. Create truthful, story-specific metadata. Return valid JSON only."}]},
+ "contents":[{"role":"user","parts":[{"text":json.dumps(seo_prompt,ensure_ascii=False)}]}],
+ "generationConfig":{"temperature":0.25,"maxOutputTokens":2200,"responseMimeType":"application/json"}},timeout=120)
+print("GEMINI LONG SEO HTTP:",gemini_response.status_code,"MODEL:",model)
+if not gemini_response.ok: raise SystemExit("Gemini Long SEO failed HTTP %s: %s"%(gemini_response.status_code,gemini_response.text[:500]))
+gemini_data=gemini_response.json(); candidates=gemini_data.get("candidates") or []
+parts=candidates[0].get("content",{}).get("parts",[]) if candidates else []
+gemini_text="".join(str(x.get("text","")) for x in parts if isinstance(x,dict)).strip()
+if not gemini_text: raise SystemExit("Gemini returned empty Long Sakhi SEO; upload cancelled.")
+try: gemini_meta=json.loads(gemini_text)
+except ValueError:
+    match=re.search(r"\\{[\\s\\S]*\\}",gemini_text)
+    if not match: raise SystemExit("Gemini returned invalid Long Sakhi SEO JSON; upload cancelled.")
+    gemini_meta=json.loads(match.group(0))
+if not isinstance(gemini_meta,dict): raise SystemExit("Gemini Long Sakhi SEO response is not a JSON object; upload cancelled.")
+seo_title=clean_text(gemini_meta.get("title",""))[:100]
+desc=str(gemini_meta.get("description","")).strip()[:4700]
+raw_tags=gemini_meta.get("tags",[])
+if not seo_title or not desc or not isinstance(raw_tags,list):
+    raise SystemExit("Gemini Long Sakhi SEO fields incomplete; upload cancelled.")
+base_tags=["धन निरंकार जी","निरंकारी मिशन","निरंकारी साखी","निरंकारी","सत्संग","सद्गुरु माता जी","आध्यात्मिक विचार","जीवन की सीख","Nirankari Mission","Dhan Nirankar Ji","Nirankari Sakhi"]
+tags=[]; seen_tags=set(); used_units=0
+for raw_tag in base_tags+raw_tags:
+    tag=re.sub(r"[^\\u0900-\\u097F\\w\\s\\-']"," ",clean_text(raw_tag),flags=re.UNICODE)
+    tag=clean_text(tag); words=tag.split(); key=tag.casefold()
+    if not tag or len(tag)>80 or (len(words)>=3 and sum(len(x)==1 for x in words)/len(words)>0.45) or key in seen_tags: continue
+    units=len(tag.encode("utf-16-le"))//2; extra=units+(1 if tags else 0)
+    if used_units+extra>450: continue
+    tags.append(tag); seen_tags.add(key); used_units+=extra
+desc=(desc+"\\n\\n#धननिरंकारजी #निरंकारीसाखी #निरंकारी #सत्संग")[:4900]
+print("GEMINI LONG SEO RECEIVED:",len(gemini_text),"characters")
+print("SEO ANALYTICS AVAILABLE:",analytics_ok,"RELEVANT TERMS:",len(relevant_terms))
+print("SEO AUTOCOMPLETE COUNT:",len(autocomplete_terms))
+print("SEO TITLE:",seo_title)
+print("SEO TAG COUNT:",len(tags),"TAG UTF16 UNITS:",used_units,"/ 450")
+print("SEO TAGS:",tags)
+print("SEO DESCRIPTION CHARACTERS:",len(desc))
 # All releases remain Unlisted until the owner explicitly changes this code.
 privacy_status = "unlisted"
 print("UPLOAD PRIVACY: UNLISTED ONLY; automatic scheduling is disabled.")
