@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-import hashlib,json,os,pathlib,re,subprocess,sys,time
+import hashlib,json,os,pathlib,re,subprocess,sys,time,zipfile,io
+from PIL import Image, ImageOps, UnidentifiedImageError
 import requests
 ROOT=pathlib.Path("."); IN=ROOT/"incoming"; STATE=ROOT/"shorts_state.json"; VIDEO=ROOT/"daily_short.mp4"; AUDIO=ROOT/"daily_short_audio.mp3"
 CF_ACCOUNT=os.getenv("CLOUDFLARE_ACCOUNT_ID","").strip(); CF_TOKEN=os.getenv("CLOUDFLARE_API_TOKEN","").strip()
@@ -8,6 +9,50 @@ def run(args,env=None): subprocess.run(args,check=True,env=env)
 def duration(p):
  return float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(p)],text=True).strip())
 def stop(msg): raise SystemExit(msg)
+
+IMAGE_INBOX=ROOT/"incoming_images"
+IMAGE_STOCK=ROOT/"short_image_stock"
+IMAGE_EXTS={".jpg",".jpeg",".png",".webp"}
+
+def import_image_zips():
+ IMAGE_INBOX.mkdir(exist_ok=True); IMAGE_STOCK.mkdir(exist_ok=True)
+ imported=0; skipped=0
+ archives=sorted(IMAGE_INBOX.glob("*.zip"))
+ for archive in archives:
+  print("IMPORTING IMAGE ZIP:",archive.name)
+  try:
+   with zipfile.ZipFile(archive) as zf:
+    infos=[i for i in zf.infolist() if not i.is_dir() and pathlib.PurePosixPath(i.filename).suffix.lower() in IMAGE_EXTS]
+    if len(infos)>500: stop(f"{archive.name} contains more than 500 image files; split the ZIP into smaller archives.")
+    if sum(i.file_size for i in infos)>500*1024*1024: stop(f"{archive.name} expands beyond 500 MB; split the ZIP into smaller archives.")
+    for info in infos:
+     if info.file_size<=0 or info.file_size>50*1024*1024:
+      skipped+=1; print("SKIP invalid/oversized image:",info.filename); continue
+     try:
+      raw=zf.read(info); digest=hashlib.sha256(raw).hexdigest()
+      if any(p.name.startswith(digest+"_") for p in IMAGE_STOCK.iterdir() if p.is_file()):
+       skipped+=1; continue
+      with Image.open(io.BytesIO(raw)) as im: im.verify()
+      dest=IMAGE_STOCK/(digest+"_"+pathlib.Path(info.filename).name[:80])
+      dest.write_bytes(raw); imported+=1
+     except (UnidentifiedImageError,OSError,ValueError,RuntimeError,zipfile.BadZipFile) as exc:
+      skipped+=1; print("SKIP invalid image:",info.filename,str(exc)[:160])
+  except (zipfile.BadZipFile,OSError) as exc:
+   stop(f"Cannot read {archive.name}: {exc}. ZIP retained; MP3 retained.")
+ print("ZIP IMPORT COMPLETE: added",imported,"images; skipped",skipped)
+ return archives
+
+def prepare_short_scenes(selected_images):
+ for n,path in enumerate(selected_images,1):
+  try:
+   with Image.open(path) as source:
+    frame=ImageOps.exif_transpose(source).convert("RGB")
+    frame=ImageOps.fit(frame,(1080,1920),method=Image.Resampling.LANCZOS,centering=(0.5,0.5))
+    frame.save(ROOT/("shot"+str(n)+".jpg"),"JPEG",quality=94,optimize=True)
+  except Exception as exc:
+   stop(f"Could not prepare stock image {path.name}: {exc}; MP3 and stock retained.")
+  print("PREPARED SHORT IMAGE",n,":",path.name)
+
 def load_state():
  if not STATE.exists(): return {"processed":{},"next_reference_index":0}
  try: return json.loads(STATE.read_text(encoding="utf-8"))
@@ -122,14 +167,16 @@ def main():
  total=duration(selected)
  if total<30:stop(f"{selected.name} is {total:.1f}s (<30s); retained. Need at least 30 seconds for a Short.")
  if total>180:stop(f"{selected.name} is {total:.1f}s (>180s). One YouTube Short can be at most 3 minutes; MP3 retained without trimming. Split it into multiple parts or use the Long Sakhi workflow.")
- clip=total; refs=sorted((ROOT/"reference_images").glob("*.png"),key=lambda p:int(p.stem) if p.stem.isdigit() else 9999)
- if len(refs)<10:stop("All 10 reference_images/1.png ... 10.png are required; MP3 retained.")
- idx=int(state.get("next_reference_index",0))%10
- print("ONE MP3",selected.name,"clip",clip,"reference",refs[idx].name)
+ clip=total
+ archives=import_image_zips()
+ stock=sorted([p for p in IMAGE_STOCK.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS])
+ if len(stock)<6:
+  stop(f"SHORT IMAGE STOCK LOW: {len(stock)} usable images available; 6 are needed for this Short. Upload a ZIP containing at least {6-len(stock)} more images to incoming_images/. MP3 and existing stock retained.")
+ used_images=stock[:6]
+ print("ONE MP3",selected.name,"clip",clip,"; using six stock images:",[p.name for p in used_images])
  run(["ffmpeg","-y","-i",str(selected),"-t",str(clip),"-vn","-af",f"afade=t=in:st=0:d=0.35,afade=t=out:st={max(0,clip-0.45)}:d=0.45","-c:a","libmp3lame","-b:a","192k",str(AUDIO)])
- env=os.environ.copy();env.update({"VIDEO_TYPE":"short","SHORT_SCENE_COUNT":"6","SHORT_REFERENCE_INDEX":str(idx)})
- run([sys.executable,"make_images.py"],env=env)
- scene_count=6
+ prepare_short_scenes(used_images)
+ scene_count=len(used_images)
  for n in range(1,scene_count+1):
   shot=ROOT/("shot"+str(n)+".jpg")
   if not shot.exists():stop("Background scene "+str(n)+"/"+str(scene_count)+" missing; MP3 retained.")
@@ -204,9 +251,12 @@ Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi 
  desc=(desc+f"\n\nsource-sha256:{fp}")[:4900]
  tok=token()
  vid=existing_video(tok,fp) or upload(tok,{"title":title,"description":desc,"tags":tags})
- state.setdefault("processed",{})[fp]={"file":selected.name,"video_id":vid};state["next_reference_index"]=(idx+1)%10
+ state.setdefault("processed",{})[fp]={"file":selected.name,"video_id":vid}
  STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+ for image_path in used_images: image_path.unlink()
+ for archive in archives:
+  if archive.exists(): archive.unlink()
  selected.unlink()
  pathlib.Path("uploaded_video_links.txt").write_text(f"https://youtu.be/{vid}\n",encoding="utf-8")
- print("CONFIRMED UNLISTED:",f"https://youtu.be/{vid}","; input MP3 removed after confirmed video ID.")
+ print("CONFIRMED UNLISTED:",f"https://youtu.be/{vid}","; used images, imported ZIPs and MP3 consumed only after confirmed upload.")
 if __name__=="__main__":main()
