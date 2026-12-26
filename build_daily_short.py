@@ -203,6 +203,10 @@ def main():
  rendered_duration=duration(VIDEO)
  if vdims!="1080x1920" or abs(rendered_duration-clip)>1.0:stop(f"Rendered Short validation failed ({vdims}, audio {clip:.1f}s, video {rendered_duration:.1f}s); MP3 retained.")
  clue=re.sub(r"[_-]+"," ",selected.stem);clue=re.sub(r"\s+"," ",clue).strip()
+ # Remove production-tool names and filename suffixes before metadata generation.
+ clue=re.sub(r"(?i)\b(gemini|chatgpt|suno|udio|openai|mp3|audio|final|track|copy)\b"," ",clue)
+ clue=re.sub(r"\(\s*\d+\s*\)|\[\s*\d+\s*\]|\b\d+\b"," ",clue)
+ clue=re.sub(r"\s+"," ",clue).strip(" _-|")
  # YouTube autocomplete provides topic ideas; reject unrelated trends.
  suggestions=[]
  for seed in [clue, "निरंकारी भजन", "धन निरंकार जी"]:
@@ -228,24 +232,20 @@ Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi 
    except Exception as exc:print("AI metadata JSON parse warning:",str(exc)[:160])
  if not isinstance(meta,dict):
   print("Using deterministic filename-based SEO metadata; no song details invented.")
-  display=re.sub(r"\s+"," ",clue).strip()
-  display=re.sub(r"(?i)\b(heartmula|com|mp3|audio|final|track)\b","",display).strip(" _-|")
-  if not display:display="निरंकारी भजन"
-  title=(display[:52].strip()+" | निरंकारी भजन")[:70]
-  desc=(f"धन निरंकार जी 🙏\n\n{display} — एक निरंकारी भक्ति गीत।\n\n"
-        "सुनें, मनन करें और संगत के साथ साझा करें।\n\n"
-        "#धननिरंकारजी #निरंकारीभजन #भक्ति #सत्संग")
-  tags=["धन निरंकार जी","निरंकारी भजन","निरंकारी","भक्ति गीत","सत्संग","Nirankari Bhajan"]
+  title="धन निरंकार जी 🙏 | निरंकारी भक्ति गीत"
+  desc=("धन निरंकार जी 🙏\n\nनिरंकारी भक्ति और आध्यात्मिक भाव से जुड़ा यह Short संगत के लिए प्रस्तुत है।\n"
+        "सुनें, मनन करें और अपने प्रियजनों के साथ साझा करें।\n\n"
+        "#धननिरंकारजी #निरंकारी #निरंकारीभजन #भक्ति #सत्संग")
+  tags=["धन निरंकार जी","निरंकारी मिशन","निरंकारी भजन","निरंकारी","सत्संग","भक्ति गीत","Nirankari Mission","Dhan Nirankar Ji","Nirankari Bhajan"]
  else:
-  title=str(meta.get("title","")).strip()
-  desc=str(meta.get("description","")).strip()
+  title=re.sub(r"(?i)\b(gemini|chatgpt|suno|udio|openai|mp3|audio|final|track)\b"," ",str(meta.get("title",""))).strip()
+  desc=re.sub(r"(?i)\b(gemini|chatgpt|suno|udio|openai|mp3|audio|final|track)\b"," ",str(meta.get("description",""))).strip()
   raw_tags=meta.get("tags",[])
-  tags=[str(x).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags,list) else []
+  tags=[re.sub(r"(?i)\b(gemini|chatgpt|suno|udio|openai|mp3|audio|final|track)\b"," ",str(x)).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags,list) else []
   if not title or not desc:
    print("AI metadata fields incomplete; using filename-based metadata.")
-   display=re.sub(r"\s+"," ",clue).strip() or "निरंकारी भजन"
-   title=(display[:52].strip()+" | निरंकारी भजन")[:70]
-   desc=f"धन निरंकार जी 🙏\n\n{display} — एक निरंकारी भक्ति गीत।\n\n#धननिरंकारजी #निरंकारीभजन #भक्ति"
+   title="धन निरंकार जी 🙏 | निरंकारी भक्ति गीत"
+   desc="धन निरंकार जी 🙏\n\nनिरंकारी भक्ति और आध्यात्मिक भाव से जुड़ा यह Short संगत के लिए प्रस्तुत है।\n\n#धननिरंकारजी #निरंकारी #भक्ति #सत्संग"
    tags=["धन निरंकार जी","निरंकारी भजन","भक्ति गीत","सत्संग"]
  title=re.sub(r"\s+"," ",title)[:70].strip()
  desc=(desc+f"\n\nsource-sha256:{fp}")[:4900]
