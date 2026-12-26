@@ -13,7 +13,7 @@ def load_state():
  try: return json.loads(STATE.read_text(encoding="utf-8"))
  except Exception: stop("shorts_state.json is invalid; refusing to reset reference rotation.")
 def ai(prompt):
- if not CF_ACCOUNT or not CF_TOKEN: stop("Cloudflare free AI secrets missing; no paid fallback used.")
+ if not CF_ACCOUNT or not CF_TOKEN:\n  print("Cloudflare text metadata unavailable; using filename-based metadata. AI Horde handles images.")\n  return ""
  errors=[]
  for model in ["@cf/google/gemma-4-26b-a4b-it","@cf/qwen/qwen3.8-27b"]:
   url=f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
