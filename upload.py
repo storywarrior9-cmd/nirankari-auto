@@ -90,9 +90,9 @@ for phrase in autocomplete_terms:
     if phrase and len(phrase)<=80 and phrase.casefold() not in seen_terms:
         ordered_terms.append({"phrase":phrase,"views":None,"source":"youtube_autocomplete"}); seen_terms.add(phrase.casefold())
 relevant_terms=[x for x in ordered_terms if any(m.casefold() in x["phrase"].casefold() for m in relevant_markers)]
-topic_words=set(re.findall(r"[\\w]+",(title+" "+story_summary).casefold(),flags=re.UNICODE))
+topic_words=set(re.findall(r"[\w]+",(title+" "+story_summary).casefold(),flags=re.UNICODE))
 def topic_score(item):
-    phrase_words=set(re.findall(r"[\\w]+",item["phrase"].casefold(),flags=re.UNICODE))
+    phrase_words=set(re.findall(r"[\w]+",item["phrase"].casefold(),flags=re.UNICODE))
     return (len(topic_words & phrase_words),item.get("views") or 0)
 relevant_terms.sort(key=topic_score,reverse=True)
 GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY","").strip()
@@ -119,7 +119,7 @@ gemini_text="".join(str(x.get("text","")) for x in parts if isinstance(x,dict)).
 if not gemini_text: raise SystemExit("Gemini returned empty Long Sakhi SEO; upload cancelled.")
 try: gemini_meta=json.loads(gemini_text)
 except ValueError:
-    match=re.search(r"\\{[\\s\\S]*\\}",gemini_text)
+    match=re.search(r"\{[\s\S]*\}",gemini_text)
     if not match: raise SystemExit("Gemini returned invalid Long Sakhi SEO JSON; upload cancelled.")
     gemini_meta=json.loads(match.group(0))
 if not isinstance(gemini_meta,dict): raise SystemExit("Gemini Long Sakhi SEO response is not a JSON object; upload cancelled.")
@@ -131,13 +131,13 @@ if not seo_title or not desc or not isinstance(raw_tags,list):
 base_tags=["धन निरंकार जी","निरंकारी मिशन","निरंकारी साखी","निरंकारी","सत्संग","सद्गुरु माता जी","आध्यात्मिक विचार","जीवन की सीख","Nirankari Mission","Dhan Nirankar Ji","Nirankari Sakhi"]
 tags=[]; seen_tags=set(); used_units=0
 for raw_tag in base_tags+raw_tags:
-    tag=re.sub(r"[^\\u0900-\\u097F\\w\\s\\-']"," ",clean_text(raw_tag),flags=re.UNICODE)
+    tag=re.sub(r"[^\u0900-\u097F\w\s\-']"," ",clean_text(raw_tag),flags=re.UNICODE)
     tag=clean_text(tag); words=tag.split(); key=tag.casefold()
     if not tag or len(tag)>80 or (len(words)>=3 and sum(len(x)==1 for x in words)/len(words)>0.45) or key in seen_tags: continue
     units=len(tag.encode("utf-16-le"))//2; extra=units+(1 if tags else 0)
     if used_units+extra>450: continue
     tags.append(tag); seen_tags.add(key); used_units+=extra
-desc=(desc+"\\n\\n#धननिरंकारजी #निरंकारीसाखी #निरंकारी #सत्संग")[:4900]
+desc=(desc+"\n\n#धननिरंकारजी #निरंकारीसाखी #निरंकारी #सत्संग")[:4900]
 print("GEMINI LONG SEO RECEIVED:",len(gemini_text),"characters")
 print("SEO ANALYTICS AVAILABLE:",analytics_ok,"RELEVANT TERMS:",len(relevant_terms))
 print("SEO AUTOCOMPLETE COUNT:",len(autocomplete_terms))
