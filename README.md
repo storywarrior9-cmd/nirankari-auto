@@ -8,7 +8,8 @@
 - Long Sakhi script writing uses the configured Gemini API key; Short text uses Cloudflare Workers AI. No paid OpenAI API is used.
 - Cloudflare Workers AI is used for Long Sakhi story visuals and Short generation. If its free allocation is exhausted, the workflow stops; it does not switch to a paid image service.
 - Long Sakhi now creates one AI-designed cast identity reference sheet from the story and supplies that same reference to every generated scene. This improves recurring-character continuity but cannot guarantee pixel-identical faces.
-- The Long workflow still generates its own script and narration; user-supplied Long narration MP3 intake is not enabled yet.
+- Upload one Hindi narration MP3 (minimum 9 minutes) to `incoming_long/`. Each Long workflow run selects the alphabetically first MP3, transcribes it locally with the free Whisper `small` model, and uses that transcript to build story-matched visuals. No generated replacement narration is used.
+- The original Long MP3 stays in `incoming_long/` if transcription, rendering, or upload fails. It is removed from `main` only after YouTube returns a confirmed video ID for the Unlisted upload. Only that exact processed MP3 is removed.
 - The source MP3 is deleted only after YouTube returns a confirmed video ID.
 - Keep existing YouTube secrets unchanged: YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN.
 - Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN with Workers AI permissions if not already present.
