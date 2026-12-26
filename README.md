@@ -24,3 +24,5 @@ Short backgrounds and Long Sakhi story visuals use the community-run AI Horde im
 AI Horde relies on volunteer GPU workers. Anonymous jobs have the lowest priority and can wait or expire if compatible workers are unavailable. Image generation is therefore best-effort, not a guaranteed daily service. If generation fails, the source MP3 is retained and is not deleted. AI Horde may process prompts and images on volunteer machines; do not send private material.
 
 Images are generated at a worker-compatible resolution (up to 1024px on the longest side) and resized locally to the required Short (1080x1920) or Long (1920x1080) frame. Upscaling does not add native image detail. AI Horde text-to-image does not guarantee identical character faces across Long scenes.
+
+Long Sakhi images are generated at roughly 30-second intervals with a subtle Ken Burns-style zoom in the final 16:9 render. This keeps anonymous volunteer-worker queue demand more practical than generating a new image every few seconds.
