@@ -374,7 +374,7 @@ if VTYPE == "long":
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
     shutil.copy("shot1.jpg", "thumbnail.jpg")
-    print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
+    print("All " + str(scene_count) + " story-specific Long visuals generated at approximately thirty-second intervals.")
 else:
     # One approved Mata Ji photo per Short. Generate only clean nature
     # backgrounds with AI, then composite the original cutout over each one.
