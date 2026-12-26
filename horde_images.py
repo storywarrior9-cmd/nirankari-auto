@@ -35,12 +35,19 @@ def _available_models():
             live.append((name, workers))
     if not live:
         raise RuntimeError("AI Horde currently reports no online image models.")
-    live.sort(key=lambda pair: (
+    # Never select models explicitly labelled NSFW/uncensored for this family-friendly channel.
+    safe_live = [
+        pair for pair in live
+        if not any(term in pair[0].lower() for term in ("nsfw", "uncensored", "adult"))
+    ]
+    if not safe_live:
+        raise RuntimeError("AI Horde has no online SFW-compatible image models.")
+    safe_live.sort(key=lambda pair: (
         0 if any(term in pair[0].lower() for term in PREFERRED_MODEL_TERMS) else 1,
         -pair[1],
         pair[0].lower(),
     ))
-    return live
+    return safe_live
 
 def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
     """Submit one SFW image, poll the official async API, and return RGB PIL image."""
@@ -55,7 +62,11 @@ def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
     request_width = max(64, int(round((int(width) * scale) / 64.0)) * 64)
     request_height = max(64, int(round((int(height) * scale) / 64.0)) * 64)
     payload = {
-        "prompt": prompt[:7000],
+        "prompt": (
+            "STRICTLY FAMILY FRIENDLY, SFW, non-sexual peaceful nature photography. "
+            "No people, no bodies, no nudity, no suggestive content, no violence, "
+            "no text or symbols. " + prompt
+        )[:7000],
         "params": {
             "width": request_width,
             "height": request_height,
@@ -134,7 +145,10 @@ def generate_horde_image(prompt, width, height, *, timeout_seconds=540):
         raise RuntimeError("AI Horde marked request done but returned no images.")
     generation = generations[0]
     if generation.get("censored"):
-        raise RuntimeError("AI Horde censored the generated image; refusing placeholder output.")
+        raise RuntimeError(
+            "AI Horde safety filter censored this SFW nature image. "
+            "The request used only SFW-compatible models; keep the MP3 and retry later."
+        )
     image_value = generation.get("img")
     if not image_value:
         raise RuntimeError("AI Horde result did not include image data.")
