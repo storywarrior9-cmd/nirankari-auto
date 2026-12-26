@@ -69,6 +69,7 @@ jobs:
             script.txt
             shot*.jpg
             thumbnail.jpg
+            character_reference_sheet.jpg
             voice.mp3
             final.mp4
             video_id.txt
