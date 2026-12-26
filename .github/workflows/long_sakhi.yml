@@ -63,7 +63,7 @@ jobs:
           test "$(find reference_images -maxdepth 1 -type f -name '*.png' | wc -l)" -ge 10
           python make_images.py
           DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 voice.mp3)
-          EXPECTED=$(python -c "import math,sys; print(math.ceil(float(sys.argv[1])/8))" "$DURATION")
+          EXPECTED=$(python -c "import math,sys; print(math.ceil(float(sys.argv[1])/30))" "$DURATION")
           ACTUAL=$(ls shot*.jpg | wc -l)
           test "$ACTUAL" -eq "$EXPECTED"
           python make_thumbnail.py
