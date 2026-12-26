@@ -118,8 +118,9 @@ def main():
   if digest not in state.get("processed",{}):selected=p;fp=digest;break
  if selected is None:stop("NO_PENDING_MP3: incoming/ contains no unprocessed .mp3 file. Add one MP3 to incoming/ and rerun this workflow. Nothing was uploaded; no files were deleted.")
  total=duration(selected)
- if total<30:stop(f"{selected.name} is {total:.1f}s (<30s); retained. Need 30-45 seconds.")
- clip=min(total,45.0); refs=sorted((ROOT/"reference_images").glob("*.png"),key=lambda p:int(p.stem) if p.stem.isdigit() else 9999)
+ if total<30:stop(f"{selected.name} is {total:.1f}s (<30s); retained. Need at least 30 seconds for a Short.")
+ if total>180:stop(f"{selected.name} is {total:.1f}s (>180s). One YouTube Short can be at most 3 minutes; MP3 retained without trimming. Split it into multiple parts or use the Long Sakhi workflow.")
+ clip=total; refs=sorted((ROOT/"reference_images").glob("*.png"),key=lambda p:int(p.stem) if p.stem.isdigit() else 9999)
  if len(refs)<10:stop("All 10 reference_images/1.png ... 10.png are required; MP3 retained.")
  idx=int(state.get("next_reference_index",0))%10
  print("ONE MP3",selected.name,"clip",clip,"reference",refs[idx].name)
@@ -150,7 +151,8 @@ def main():
  cmd += ["-filter_complex",";".join(filters),"-map",f"[{last}]","-map",str(scene_count)+":a","-t",str(clip),"-c:v","libx264","-preset","veryfast","-crf","18","-r","30","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest",str(VIDEO)]
  run(cmd)
  vdims=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=s=x:p=0",str(VIDEO)],text=True).strip()
- if vdims!="1080x1920" or not 30<=duration(VIDEO)<=45:stop(f"Rendered Short validation failed ({vdims}, {duration(VIDEO):.1f}s); MP3 retained.")
+ rendered_duration=duration(VIDEO)
+ if vdims!="1080x1920" or abs(rendered_duration-clip)>1.0:stop(f"Rendered Short validation failed ({vdims}, audio {clip:.1f}s, video {rendered_duration:.1f}s); MP3 retained.")
  clue=re.sub(r"[_-]+"," ",selected.stem);clue=re.sub(r"\s+"," ",clue).strip()
  # YouTube autocomplete provides topic ideas; reject unrelated trends.
  suggestions=[]
