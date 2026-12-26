@@ -1,0 +1,3 @@
+# Upload one Hindi Long Sakhi narration MP3 here.
+# The workflow processes one MP3 per run (alphabetically first), requires 9+ minutes,
+# and deletes only that exact source file after YouTube confirms an Unlisted video ID.
