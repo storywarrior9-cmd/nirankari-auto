@@ -208,16 +208,34 @@ def main():
  clue=re.sub(r"\(\s*\d+\s*\)|\[\s*\d+\s*\]|\b\d+\b"," ",clue)
  clue=re.sub(r"\s+"," ",clue).strip(" _-|")
  # YouTube autocomplete provides topic ideas; reject unrelated trends.
+ # Free public search research: YouTube autocomplete and Google Trends India.
  suggestions=[]
- for seed in [clue, "निरंकारी भजन", "धन निरंकार जी"]:
+ seeds=[clue,"निरंकारी भजन","धन निरंकार जी","निरंकारी सत्संग","सद्गुरु माता सुदीक्षा जी","भक्ति गीत","Nirankari Bhajan","Nirankari Mission"]
+ for seed in list(dict.fromkeys([x for x in seeds if x])):
   try:
-   sr=requests.get("https://suggestqueries.google.com/complete/search",params={"client":"firefox","ds":"yt","q":seed},timeout=15)
+   sr=requests.get("https://suggestqueries.google.com/complete/search",params={"client":"firefox","ds":"yt","q":seed},timeout=15,headers={"User-Agent":"Mozilla/5.0"})
    sr.raise_for_status()
    suggestions.extend([str(x).strip() for x in sr.json()[1] if str(x).strip()])
   except Exception as exc:
-   print("YouTube autocomplete unavailable:",str(exc)[:180])
- suggestions=list(dict.fromkeys(suggestions))[:20]
- trend_context="\n".join(suggestions) if suggestions else "कोई सुझाव उपलब्ध नहीं; केवल मूल गीत के नाम से जुड़े शब्द उपयोग करें।"
+   print("YouTube autocomplete unavailable for",seed,":",str(exc)[:140])
+ suggestions=list(dict.fromkeys(suggestions))[:50]
+ trends=[]
+ try:
+  tr=requests.get("https://trends.google.com/trending/rss?geo=IN",timeout=20,headers={"User-Agent":"Mozilla/5.0"})
+  tr.raise_for_status()
+  import xml.etree.ElementTree as ET
+  root=ET.fromstring(tr.text)
+  for item in root.findall(".//item"):
+   node=item.find("title")
+   if node is not None and node.text:
+    term=node.text.strip()
+    if re.search(r"(?i)nirankar|nirankari|bhajan|satsang|sant|guru|bhakti|devotional|सत्संग|निरंकार|निरंकारी|भजन|भक्ति|गुरु",term): trends.append(term)
+ except Exception as exc:
+  print("Google Trends India RSS unavailable:",str(exc)[:180])
+ trend_context=("YouTube autocomplete public search suggestions:\\n"+"\\n".join(suggestions[:35])+
+                "\\n\\nGoogle Trends India rising devotional searches (only use if relevant):\\n"+
+                ("\\n".join(trends[:15]) if trends else "No matching devotional trend found; do not force unrelated trending terms."))
+ print("SEO RESEARCH: YouTube suggestions",len(suggestions),"; relevant Google Trends India topics",len(trends))
  raw=ai(f"""Generate metadata for a devotional Nirankari song Short. Filename/title clue: {clue}.
 YouTube autocomplete suggestions to consider only when directly relevant: {trend_context}
 Never force a trending keyword that does not fit the actual song. Do not invent lyrics, claims or song themes.
