@@ -54,7 +54,7 @@ jobs:
           path: |
             daily_short.mp4
             daily_short_audio.mp3
-            shot1.jpg
+            shot*.jpg
             uploaded_video_links.txt
           if-no-files-found: ignore
           retention-days: 14
