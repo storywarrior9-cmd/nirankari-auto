@@ -1,0 +1,6 @@
+Upload ZIP archives containing Short images into this folder.
+Supported image formats: JPG, JPEG, PNG, WEBP.
+The Short workflow imports images into short_image_stock/, uses six per successful Short, and removes only the six used images after confirmed YouTube upload.
+Unused images remain for future Shorts. New ZIPs are added to the existing stock.
+Keep ZIP archives reasonably sized (up to 500 MB expanded; each image up to 50 MB; up to 500 images per archive).
+Long Sakhi does not use this image stock.
