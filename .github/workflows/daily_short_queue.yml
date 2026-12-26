@@ -26,6 +26,8 @@ jobs:
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
           pip install requests Pillow "rembg[cpu]"
+      - name: Validate Python image pipeline syntax
+        run: python -m py_compile horde_images.py make_images.py
       - name: Build one full-audio Short (30s-3min) and upload Unlisted
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
