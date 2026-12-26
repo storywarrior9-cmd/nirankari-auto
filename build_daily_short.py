@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import hashlib,json,os,pathlib,re,subprocess,sys,time,zipfile,io
+from datetime import date,timedelta
 from PIL import Image, ImageOps, UnidentifiedImageError
 import requests
 ROOT=pathlib.Path("."); IN=ROOT/"incoming"; STATE=ROOT/"shorts_state.json"; VIDEO=ROOT/"daily_short.mp4"; AUDIO=ROOT/"daily_short_audio.mp3"
@@ -207,6 +208,34 @@ def main():
  clue=re.sub(r"(?i)\b(gemini|chatgpt|suno|udio|openai|mp3|audio|final|track|copy)\b"," ",clue)
  clue=re.sub(r"\(\s*\d+\s*\)|\[\s*\d+\s*\]|\b\d+\b"," ",clue)
  clue=re.sub(r"\s+"," ",clue).strip(" _-|")
+ # Use the channel's already-authorized YouTube Analytics OAuth credentials.
+ # Search terms are optional research: Analytics errors never block a Short.
+ analytics_terms=[]
+ analytics_ok=False
+ try:
+  if all([CID,CSEC,REFRESH]):
+   ar=requests.post("https://oauth2.googleapis.com/token",data={"client_id":CID,"client_secret":CSEC,"refresh_token":REFRESH,"grant_type":"refresh_token"},timeout=30)
+   ar.raise_for_status()
+   analytics_token=ar.json()["access_token"]
+   end_date=date.today()-timedelta(days=1)
+   start_date=end_date-timedelta(days=27)
+   report_response=requests.get("https://youtubeanalytics.googleapis.com/v2/reports",
+    params={"ids":"channel==MINE","startDate":start_date.isoformat(),"endDate":end_date.isoformat(),
+            "metrics":"views","dimensions":"insightTrafficSourceDetail",
+            "filters":"insightTrafficSourceType==YT_SEARCH","sort":"-views","maxResults":"25"},
+    headers={"Authorization":"Bearer "+analytics_token},timeout=45)
+   report_response.raise_for_status()
+   report=report_response.json()
+   columns=[x.get("name","") for x in report.get("columnHeaders",[])]
+   for row in report.get("rows",[]):
+    item=dict(zip(columns,row))
+    phrase=" ".join(str(item.get("insightTrafficSourceDetail","")).split()).strip()
+    views=int(item.get("views",0) or 0)
+    if phrase and len(phrase)<=80: analytics_terms.append({"phrase":phrase,"views":views})
+   analytics_ok=True
+   print("YOUTUBE ANALYTICS SEARCH TERMS:",len(analytics_terms),"period:",start_date,"to",end_date)
+  else: print("YOUTUBE ANALYTICS OAUTH SECRETS MISSING; continuing with public search research.")
+ except Exception as exc: print("YOUTUBE ANALYTICS SEARCH REPORT UNAVAILABLE:",str(exc)[:350])
  # YouTube autocomplete provides topic ideas; reject unrelated trends.
  # Free public search research: YouTube autocomplete and Google Trends India.
  suggestions=[]
@@ -219,6 +248,12 @@ def main():
   except Exception as exc:
    print("YouTube autocomplete unavailable for",seed,":",str(exc)[:140])
  suggestions=list(dict.fromkeys(suggestions))[:50]
+ relevant_markers=("निरंकारी","निरंकार","धन निरंकार","साखी","सत्संग","भजन","भक्ति",
+                   "nirankari","dhan nirankar","sakhi","satsang","bhajan","devotional")
+ analytics_relevant=[x for x in analytics_terms if any(m.casefold() in x["phrase"].casefold() for m in relevant_markers)]
+ analytics_relevant.sort(key=lambda x:x["views"],reverse=True)
+ analytics_context="\\n".join(f'{x["phrase"]} ({x["views"]} views)' for x in analytics_relevant[:20])
+ print("YOUTUBE ANALYTICS RELEVANT SEARCH PHRASES:",len(analytics_relevant))
  trends=[]
  try:
   tr=requests.get("https://trends.google.com/trending/rss?geo=IN",timeout=20,headers={"User-Agent":"Mozilla/5.0"})
@@ -235,9 +270,9 @@ def main():
  trend_context=("YouTube autocomplete public search suggestions:\\n"+"\\n".join(suggestions[:35])+
                 "\\n\\nGoogle Trends India rising devotional searches (only use if relevant):\\n"+
                 ("\\n".join(trends[:15]) if trends else "No matching devotional trend found; do not force unrelated trending terms."))
- print("SEO RESEARCH: YouTube suggestions",len(suggestions),"; relevant Google Trends India topics",len(trends))
+ print("SEO RESEARCH: YouTube Analytics available",analytics_ok,"; relevant channel search phrases",len(analytics_relevant),"; YouTube suggestions",len(suggestions),"; relevant Google Trends India topics",len(trends))
  raw=ai(f"""Generate metadata for a devotional Nirankari song Short. Filename/title clue: {clue}.
-YouTube autocomplete suggestions to consider only when directly relevant: {trend_context}
+Channel YouTube Analytics search phrases from the last 28 complete days, ranked by actual channel search views (use only if genuinely relevant to this audio):\n{analytics_context if analytics_context else "No relevant channel search phrases available."}\nYouTube autocomplete suggestions to consider only when directly relevant: {trend_context}
 Never force a trending keyword that does not fit the actual song. Do not invent lyrics, claims or song themes.
 Return JSON only: {{"title":"Hindi-first title <=70 chars","description":"Hindi description with relevant hashtags","tags":["relevant tags"]}}""")
  meta=None
