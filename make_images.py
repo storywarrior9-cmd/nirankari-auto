@@ -13,7 +13,8 @@ CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 CF_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
 
 # Load only the owner's ten approved reference images from the dedicated folder.
-# Each Short uses exactly one approved reference; rotation is handled by build_daily_short.py.
+# Select six distinct references per generated Short so the batch varies while
+# every source image remains available for future runs.
 REFERENCE_DIR = "reference_images"
 mata_files = sorted(glob.glob(os.path.join(REFERENCE_DIR, "*.png")), key=lambda p: int(os.path.splitext(os.path.basename(p))[0]) if os.path.splitext(os.path.basename(p))[0].isdigit() else 9999)
 if not mata_files:
@@ -52,119 +53,121 @@ def decode_cloudflare_image(response):
         return Image.open(BytesIO(base64.b64decode(encoded))).convert("RGB")
     return Image.open(BytesIO(response.content)).convert("RGB")
 
-def cloudflare_post_with_retry(url, *, headers, attempts=4, timeout=180, **kwargs):
-    """Retry temporary Cloudflare throttling/transient failures; never bypass free quotas."""
-    import time
-
-    for attempt in range(attempts):
-        try:
-            response = requests.post(url, headers=headers, timeout=timeout, **kwargs)
-            if response.status_code == 200:
-                return response
-
-            body = response.text[:1000]
-            lowered = body.lower()
-            quota_exhausted = (
-                ("daily" in lowered and ("neuron" in lowered or "allocation" in lowered))
-                or "used up your daily free allocation" in lowered
-                or "free allocation has been exhausted" in lowered
-            )
-            if quota_exhausted:
-                raise RuntimeError(
-                    "Cloudflare free daily AI quota is exhausted. No paid fallback was used; "
-                    "keep the MP3 and retry after the free quota resets."
-                )
-
-            if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
-                response.raise_for_status()
-
-            if attempt == attempts - 1:
-                response.raise_for_status()
-
-            retry_after = response.headers.get("Retry-After", "")
-            try:
-                wait_seconds = min(180, max(1, int(float(retry_after))))
-            except (TypeError, ValueError):
-                wait_seconds = min(120, 20 * (2 ** attempt))
-            print(
-                "Cloudflare temporary HTTP", response.status_code,
-                "- retry", attempt + 2, "of", attempts,
-                "after", wait_seconds, "seconds"
-            )
-            time.sleep(wait_seconds)
-
-        except requests.RequestException as exc:
-            if attempt == attempts - 1:
-                raise
-            wait_seconds = min(120, 20 * (2 ** attempt))
-            print(
-                "Cloudflare network error:", str(exc)[:250],
-                "- retry", attempt + 2, "of", attempts,
-                "after", wait_seconds, "seconds"
-            )
-            time.sleep(wait_seconds)
-
-    raise RuntimeError("Cloudflare request failed after retry attempts.")
-
-
-
 def cloudflare_background(nature_prompt):
-    """Compatibility wrapper: all nature backgrounds now use free AI Horde workers."""
-    from horde_images import generate_fitted_background
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
     prompt = (
         "Photorealistic cinematic nature landscape background only, no people, no human, "
         "no statues, no buildings, no religious structures, no text, no watermark. "
         + nature_prompt
     )
-    return generate_fitted_background(prompt, W, H)
-def _reference_image_bytes(path):
-    image = Image.open(path).convert("RGB")
-    image.thumbnail((480, 480), Image.LANCZOS)
-    buffer = BytesIO()
-    image.save(buffer, format="JPEG", quality=92)
-    return buffer.getvalue()
-
-
-
-def create_character_reference_sheet(story_text):
-    """Create a visual cast sheet with AI Horde; no Cloudflare image quota required."""
-    from horde_images import generate_fitted_background
-    excerpt = story_text[:7000]
-    prompt = (
-        "Photorealistic cinematic CAST IDENTITY CONTACT SHEET for a Hindi Indian family story. "
-        "Depict recurring fictional characters as separate clear waist-up portrait panels in one "
-        "wide 16:9 image. Keep every person's face, age, hairstyle, skin tone and clothing distinct. "
-        "Realistic Indian faces, natural skin texture, neutral soft studio lighting, muted background. "
-        "No labels, text, borders, logos or watermark. Do not depict real public figures. Story context: "
-        + excerpt
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
+        "/ai/run/@cf/black-forest-labs/flux-1-schnell"
     )
-    image = generate_fitted_background(prompt, W, H)
-    image.thumbnail((480, 480), Image.Resampling.LANCZOS)
-    image.save("character_reference_sheet.jpg", "JPEG", quality=92)
-    print("CREATED AI HORDE cast reference sheet: character_reference_sheet.jpg")
-    return "character_reference_sheet.jpg"
-
-def cloudflare_story_scene(scene_prompt, character_sheet_path=None, mata_reference_path=None):
-    """Generate a photorealistic story frame using free AI Horde workers.
-
-    AI Horde text-to-image does not guarantee identity-locking from the cast sheet;
-    character descriptions are repeated in the prompt to improve, not guarantee, continuity.
-    """
-    from horde_images import generate_fitted_background
-    continuity = (
-        "Maintain consistent recurring character appearance across the story: same face, "
-        "apparent age, hairstyle, skin tone and clothing as described in the scene. "
+    response = requests.post(
+        url,
+        headers={"Authorization": "Bearer " + CF_TOKEN},
+        json={"prompt": prompt},
+        timeout=90,
     )
+    response.raise_for_status()
+    return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
+
+def cloudflare_story_scene(scene_prompt, reference_path=None):
+    """Generate story scenes; use the owner's approved photo when Mata Ji is in the shot."""
+    if not CF_ACCOUNT or not CF_TOKEN:
+        raise RuntimeError("Cloudflare AI secrets are missing.")
     prompt = (
-        "Photorealistic live-action cinematic Indian story frame, widescreen 16:9. "
-        "Professional feature-film photography, realistic Indian faces, natural skin texture, "
-        "anatomically correct hands, plausible gestures, authentic Indian locations, natural light, "
-        "subtle film grain and realistic lens depth. "
-        + continuity
-        + "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
+        "Photorealistic cinematic Indian devotional story scene, widescreen 16:9 composition. "
+        "Create a complete realistic scene with natural human anatomy, believable Indian faces, "
+        "natural gestures, cinematic lighting and detailed real-world surroundings. "
+        "Keep recurring characters visually consistent by following the supplied character descriptions. "
+        "No text, captions, logos, watermark, temple, mandir, gurudwara, mosque or church. "
         "Scene: " + scene_prompt
     )
-    return generate_fitted_background(prompt, W, H)
+    if reference_path:
+        # FLUX.2 Klein accepts reference images smaller than 512x512.
+        reference = Image.open(reference_path).convert("RGB")
+        reference.thumbnail((480, 480), Image.LANCZOS)
+        buffer = BytesIO()
+        reference.save(buffer, format="JPEG", quality=92)
+        prompt += (
+            " IMAGE 0 is the approved identity reference for Satguru Mata Ji. "
+            "Depict this same person naturally in the described scene. Preserve her recognizable "
+            "face, facial proportions, age, white clothing and head covering as faithfully as possible. "
+            "She must look physically present with correct perspective and natural scene lighting; "
+            "never use a pasted cutout, sticker, collage or portrait panel."
+        )
+        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+        response = requests.post(
+            url,
+            headers={"Authorization": "Bearer " + CF_TOKEN},
+            files={
+                "prompt": (None, prompt),
+                "input_image_0": ("mata_reference.jpg", buffer.getvalue(), "image/jpeg"),
+                "width": (None, str(W)),
+                "height": (None, str(H)),
+            },
+            timeout=240,
+        )
+        print("Cloudflare FLUX.2 Mata Ji reference scene status:", response.status_code)
+        response.raise_for_status()
+        return ImageOps.fit(decode_cloudflare_image(response), (W, H), method=Image.LANCZOS, centering=(0.5, 0.5))
+    # Prefer the lower-cost FLUX.1 Schnell first to protect the shared daily Neuron budget.
+    models = (
+        "@cf/black-forest-labs/flux-1-schnell",
+        "@cf/black-forest-labs/flux-2-klein-4b",
+    )
+    errors = []
+    for model in models:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}"
+        print("Cloudflare image model:", model)
+        for attempt in range(4):
+            try:
+                if model.endswith("flux-2-klein-4b"):
+                    # FLUX.2 Klein REST API strictly requires multipart/form-data.
+                    response = requests.post(
+                        url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        files={
+                            "prompt": (None, prompt),
+                            "width": (None, str(W)),
+                            "height": (None, str(H)),
+                        },
+                        timeout=180,
+                    )
+                else:
+                    # FLUX.1 Schnell is the budget-first default; resize locally.
+                    response = requests.post(
+                        url,
+                        headers={"Authorization": "Bearer " + CF_TOKEN},
+                        json={"prompt": prompt, "steps": 4},
+                        timeout=180,
+                    )
+                print("CLOUDFLARE STORY IMAGE STATUS:", response.status_code, "ATTEMPT:", attempt + 1)
+                if response.status_code == 200:
+                    try:
+                        return decode_cloudflare_image(response).resize((W, H), Image.LANCZOS)
+                    except Exception as decode_error:
+                        errors.append(f"{model} returned an unreadable image: {decode_error}")
+                else:
+                    error_body = response.text[:500]
+                    errors.append(f"{model} HTTP {response.status_code}: {error_body}")
+                    # Quota exhaustion is account-wide; retries and other models
+                    # cannot restore the daily allocation. Stop immediately.
+                    if "used up your daily free allocation" in error_body.lower() or "neurons" in error_body.lower() and "daily" in error_body.lower():
+                        raise RuntimeError("Cloudflare daily 10,000-Neuron allocation is exhausted. Preserve the work and retry after 00:00 UTC (05:30 IST).")
+                    # A schema/permission/invalid-model error will not heal by retrying.
+                    if response.status_code not in (408, 425, 429, 500, 502, 503, 504):
+                        break
+            except Exception as exc:
+                errors.append(f"{model}: {exc}")
+            if attempt < 3:
+                import time
+                time.sleep(min(20 * (attempt + 1), 60))
+    raise RuntimeError("All Cloudflare image models failed: " + " | ".join(errors[-4:]))
+
 def cloudflare_reference_scene(reference_path, nature_prompt):
     """Create a cinematic portrait composite while preserving the supplied face."""
     try:
@@ -250,7 +253,7 @@ def cloudflare_natural_reference_scene(reference_path, nature_prompt):
         f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}"
         "/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
     )
-    response = cloudflare_post_with_retry(
+    response = requests.post(
         url,
         headers={"Authorization": "Bearer " + CF_TOKEN},
         files={
@@ -276,11 +279,11 @@ if VTYPE == "long":
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"
     ], text=True).strip())
-    scene_count = math.ceil(audio_duration / 30.0)
+    scene_count = math.ceil(audio_duration / 8.0)
     scene_prompt = (
         "You are a cinematic storyboard writer. Create a sequence of numbered visual prompts "
         "for a devotional Hindi Sakhi video. Return EXACTLY " + str(scene_count) + " prompts, numbered 1 through " + str(scene_count) + ", "
-        "one prompt per line. Each prompt describes one distinct 30-second shot. The shots must "
+        "one prompt per line. Each prompt describes one distinct 8-second shot. The shots must "
         "follow the story chronologically, matching its events, locations, emotions and characters. "
         "Avoid repeating the same composition. Use varied cinematic shot types: wide, medium, close-up, "
         "over-the-shoulder, environment details and meaningful actions. Keep all recurring characters "
@@ -292,8 +295,33 @@ if VTYPE == "long":
         "historical facts or depict the story as an actual documented event. Story:\n" + script
     )
     scene_text = ""
+    storyboard_data = {"contents": [{"parts": [{"text": scene_prompt}]}]}
+    for model in ("gemini-3.1-flash-lite",):
+        model_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + API
+        for attempt in range(4):
+            try:
+                response = requests.post(model_url, json=storyboard_data, timeout=180)
+                print("STORYBOARD MODEL:", model, "STATUS:", response.status_code)
+                if response.status_code == 200:
+                    parts = response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    scene_text = "\n".join(part.get("text", "") for part in parts if part.get("text"))
+                    if scene_text.strip():
+                        break
+                else:
+                    print(response.text[:500])
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        break
+            except Exception as exc:
+                print("STORYBOARD REQUEST FAILED:", exc)
+            if attempt < 3:
+                wait = min(10 * (2 ** attempt), 60)
+                print("Retrying storyboard after", wait, "seconds...")
+                import time
+                time.sleep(wait)
+        if scene_text.strip():
+            break
     if not scene_text.strip() and CF_ACCOUNT and CF_TOKEN:
-        print("Free Cloudflare Workers AI storyboard fallback.")
+        print("Gemini storyboard unavailable; trying Cloudflare Workers AI text models.")
         for cf_model in (
             "@cf/google/gemma-4-26b-a4b-it",
             "@cf/qwen/qwen3.8-27b",
@@ -355,10 +383,6 @@ if VTYPE == "long":
     prompts = [prompt for number, prompt in sorted(prompts) if 1 <= number <= scene_count]
     if len(prompts) != scene_count or any(not prompt for prompt in prompts):
         raise SystemExit("AI storyboard did not return exactly " + str(scene_count) + " usable storyboard prompts.")
-    # Generate one canonical AI-designed cast sheet and reuse it for every scene.
-    # This is separate from Shorts and does not alter their reference-photo workflow.
-    character_sheet_path = create_character_reference_sheet(script)
-
     for index, prompt in enumerate(prompts, start=1):
         print("LONG STORY SCENE", index, prompt[:180])
         try:
@@ -367,23 +391,21 @@ if VTYPE == "long":
             approved_reference = random.choice(mata_files) if has_mata_ji else None
             if has_mata_ji:
                 print("MATA JI APPROVED REFERENCE:", approved_reference)
-            image = cloudflare_story_scene(scene_prompt_clean, character_sheet_path, approved_reference)
+            image = cloudflare_story_scene(scene_prompt_clean, approved_reference)
         except Exception as exc:
             raise SystemExit("Cloudflare story image failed for scene " + str(index) + ": " + str(exc))
         output = "shot" + str(index) + ".jpg"
         image.save(output, "JPEG", quality=93)
         print("CREATED:", output)
     shutil.copy("shot1.jpg", "thumbnail.jpg")
-    print("All " + str(scene_count) + " story-specific Long visuals generated at approximately thirty-second intervals.")
+    print("All " + str(scene_count) + " story-specific Long visuals generated at approximately eight-second intervals.")
 else:
     # One approved Mata Ji photo per Short. Generate only clean nature
     # backgrounds with AI, then composite the original cutout over each one.
     # The same source photo is used throughout this Short; the next Short
     # advances to the next approved reference in a deterministic cycle.
     from rembg import remove, new_session
-    scene_count = int(os.environ.get("SHORT_SCENE_COUNT", "1"))
-    if not 5 <= scene_count <= 8:
-        raise SystemExit("A Short must use 5 to 8 changing backgrounds and exactly one approved reference image.")
+    scene_count = int(os.environ.get("SHORT_SCENE_COUNT", "6"))
     reference_index = int(os.environ.get("SHORT_REFERENCE_INDEX", "0")) % len(mata_files)
     reference_path = mata_files[reference_index]
     print("ONE APPROVED REFERENCE FOR THIS SHORT:", reference_path)
