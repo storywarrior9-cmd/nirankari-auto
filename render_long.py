@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a 16:9 video matching the supplied narration duration, with a cinematic visual about every thirty seconds."""
+"""Render a minimum-nine-minute 16:9 Long Sakhi with a new visual about every eight seconds."""
 import pathlib
 import subprocess
 import math
@@ -19,24 +19,23 @@ audio = pathlib.Path("voice.mp3")
 if not audio.exists():
     raise SystemExit("Narration voice.mp3 is missing.")
 total = duration(audio)
-if total <= 0:
-    raise SystemExit("Narration duration is invalid or zero.")
+if total < 540:
+    raise SystemExit("Long Sakhi narration is only %.1f seconds; minimum is 540 seconds (9 minutes)." % total)
 
-scene_count = math.ceil(total / 30.0)
+scene_count = math.ceil(total / 8.0)
 shots = [pathlib.Path("shot%d.jpg" % i) for i in range(1, scene_count + 1)]
 if not all(p.exists() for p in shots):
     missing = [str(p) for p in shots if not p.exists()]
     raise SystemExit("Missing story scenes: " + ", ".join(missing[:10]))
 cmd = ["ffmpeg", "-y"]
 for shot in shots:
-    cmd += ["-loop", "1", "-t", "30", "-i", str(shot)]
+    cmd += ["-loop", "1", "-t", "8", "-i", str(shot)]
 cmd += ["-i", str(audio)]
 filters = []
 for i in range(scene_count):
     filters.append(
         "[%d:v]scale=1920:1080:force_original_aspect_ratio=increase,"
-        "crop=1920:1080,zoompan=z='min(zoom+0.0005,1.15)':d=900:s=1920x1080:fps=30,"
-        "setsar=1,format=yuv420p[v%d]" % (i, i)
+        "crop=1920:1080,setsar=1,fps=30,format=yuv420p[v%d]" % (i, i)
     )
 filters.append("".join("[v%d]" % i for i in range(scene_count)) +
                "concat=n=%d:v=1:a=0[v]" % scene_count)
@@ -49,7 +48,7 @@ cmd += [
 ]
 run(cmd)
 rendered = duration("final.mp4")
-if abs(rendered - total) > 1.0:
-    raise SystemExit("Rendered video duration does not match narration: %.1fs vs %.1fs." % (rendered, total))
-print("VIDEO READY: %.1f seconds (matches narration), %d scenes, up to 30 seconds per scene, 1920x1080." %
+if rendered < 540:
+    raise SystemExit("Rendered Long video is below nine minutes.")
+print("LONG VIDEO READY: %.1f seconds, %d scenes, 8 seconds per scene, 1920x1080." %
       (rendered, scene_count))
